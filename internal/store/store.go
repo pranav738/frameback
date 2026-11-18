@@ -71,6 +71,40 @@ func (s *Store) Register(ctx context.Context, filename, key string) (Registratio
 	return r, tx.Commit(ctx)
 }
 
+// ClaimJob marks one queued job running and returns it after committing.
+// It returns pgx.ErrNoRows if no queued job is currently available to lock.
+// This is one claim attempt; it does not poll or recover abandoned jobs.
+func (s *Store) ClaimJob(ctx context.Context) (Job, error) {
+	var job Job
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return Job{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var id string
+	err = tx.QueryRow(ctx, `SELECT id::text FROM jobs
+        WHERE status = 'queued'
+        ORDER BY created_at, id
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED`).Scan(&id)
+	if err != nil {
+		return Job{}, err
+	}
+
+	err = tx.QueryRow(ctx, `UPDATE jobs SET status = 'running'
+        WHERE id = $1
+        RETURNING id::text, video_id::text, status, created_at`, id).Scan(
+		&job.ID, &job.VideoID, &job.Status, &job.CreatedAt)
+	if err != nil {
+		return Job{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Job{}, err
+	}
+	return job, nil
+}
+
 func (s *Store) GetVideo(ctx context.Context, id string) (Registration, error) {
 	var r Registration
 	err := s.Pool.QueryRow(ctx, `SELECT v.id::text, v.original_filename, v.source_key, v.created_at,
