@@ -4,7 +4,7 @@ This describes the schema declared by the repository's migrations and the API co
 
 ## Current scope
 
-The current milestone is HTTP → PostgreSQL → HTTP: register video metadata and one queued job together, then retrieve them. The database stores metadata and job state; it does not store video bytes. `source_key` is currently just a string supplied by the API, intended to become an object-storage key later. No upload, media processing, or worker exists yet, so jobs remain `queued`.
+The current milestone is HTTP → PostgreSQL → HTTP: register video metadata and one queued job together, then retrieve them. The database stores metadata and job state; it does not store video bytes. `source_key` is currently just a string supplied by the API, intended to become an object-storage key later. A separate worker now claims jobs and uses fake processing: a three-second wait, followed by a succeeded status. There is still no upload or actual media processing.
 
 ## Declared schema
 
@@ -45,9 +45,9 @@ The relationship is one-to-zero-or-one: a job must have a video, and the unique 
 | `status` | `TEXT` | Required; defaults to `queued`; checked against the values below | Processing lifecycle state |
 | `created_at` | `TIMESTAMPTZ` | Required; defaults to `now()` | Job creation time |
 
-Allowed statuses are `queued`, `running`, `succeeded`, `failed`, and `cancelled`. Only `queued` is used in the current workflow. The schema does not yet enforce allowed status transitions.
+Allowed statuses are `queued`, `running`, `succeeded`, `failed`, and `cancelled`. The current workflow uses `queued`, `running`, `succeeded`, and `failed`. The schema does not yet enforce allowed status transitions.
 
-There is one index: `jobs_queued_created_at_idx` on `(created_at, id)` for rows whose status is `queued`. It is preparation for selecting queued work in order; there is no worker or job-claiming code using it yet.
+There is one index: `jobs_queued_created_at_idx` on `(created_at, id)` for rows whose status is `queued`. The claim query filters queued rows and orders by these columns; PostgreSQL chooses whether this index is cheaper than a table scan.
 
 The migration runs inside `BEGIN` / `COMMIT`, so it creates the initial tables and index as one database transaction. The foreign key prevents a job from pointing to a nonexistent video. The unique constraint on `jobs.video_id` means this design currently supports one job per video, even though future processing may need multiple jobs or attempts.
 
@@ -61,7 +61,7 @@ The schema describes what PostgreSQL stores and enforces. The HTTP API adds requ
 - `GET /v1/videos/{id}` validates UUID syntax, then returns the video joined to its job. A missing result becomes `404 Not Found`.
 - Every POST creates a new registration; requests are not deduplicated. There is no authentication.
 
-Some rules live only in the API. For example, PostgreSQL's length checks do not trim whitespace, so a direct SQL insert can store whitespace-only text even though the API rejects it. Similarly, the schema permits the non-queued statuses but the application currently has no worker to set them.
+Some rules live only in the API. For example, PostgreSQL's length checks do not trim whitespace, so a direct SQL insert can store whitespace-only text even though the API rejects it. Similarly, the schema permits the non-queued statuses but the application has no cancellation operation yet.
 
 ## Migration and live-database caveats
 

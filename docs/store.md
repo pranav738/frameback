@@ -43,11 +43,10 @@ the supplied pointers in column order. JSON struct tags do not control this mapp
 `GetVideo` uses a join and needs only one query, so it has no explicit multi-step
 transaction. Database and decoding errors return to the HTTP handler as `error`.
 
-## Row locking: planned job claiming
+## Row locking and job claiming
 
-There is no explicit `SELECT FOR UPDATE` or worker in the current code.
-Ordinary inserts already take the locks PostgreSQL needs to enforce constraints.
-The worker-claim pattern below is a future design sketch, not implemented behavior:
+`Store.ClaimJob` uses an explicit row lock in a short transaction. The separate
+worker process calls it once per claim attempt. Its SQL follows this pattern:
 
 ```sql
 BEGIN;
@@ -81,3 +80,21 @@ process provide neither durable storage nor coordination across worker processes
 The opt-in store integration test creates an isolated PostgreSQL schema, verifies
 registration/retrieval, and forces the second insert to fail to verify rollback.
 Run it with `TEST_DATABASE_URL` as described in the [README](../README.md).
+
+## Worker execution
+
+`cmd/worker/main.go` owns the shutdown context and its own database pool. It
+constructs `worker.Pool`; `Pool.Run(ctx)` starts the configured processing slots
+and waits for them with a local WaitGroup. Each slot calls `work(ctx)` and claims
+directly from PostgreSQL. The default is three slots; no Go job channel is used.
+
+Claims have a five-second child context, cancelled immediately after each call.
+The fake processor uses the shutdown context and waits three seconds. `FinishJob`
+changes a running job to succeeded or failed; it rejects missing/non-running jobs.
+Outcome writes have a separate five-second context so shutdown cancellation does
+not immediately prevent recording failure. A failed outcome write is logged.
+
+Empty claims and claim errors wait for the configured polling interval. The wait
+is interruptible by shutdown. There is no jitter or notification listener yet.
+A hard kill or ambiguous commit can leave jobs running. No leases, ownership
+tokens, automatic recovery, FFmpeg invocation, or output files exist yet.

@@ -1,7 +1,7 @@
 -include .env
 export
 
-.PHONY: db migrate run test
+.PHONY: db migrate run worker test
 
 db:
 	docker compose up -d --wait postgres
@@ -11,6 +11,9 @@ migrate:
 
 run:
 	go run ./cmd/api
+
+worker:
+	go run ./cmd/worker
 
 test:
 	go test ./...

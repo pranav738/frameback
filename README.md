@@ -2,10 +2,10 @@
 
 A Go media-processing service. Target: [starting-plan.md](starting-plan.md).
 
-Current milestone: HTTP → PostgreSQL → HTTP. Register video metadata and its
-queued job atomically, then retrieve both. This does **not** upload, validate,
-or process media yet. The source_key is a future object-storage key; it can
-be a placeholder now. Jobs stay queued because there is no worker yet.
+Current milestone: register video metadata and its queued job atomically, then
+run a separate worker with fake processing. This does **not** upload, validate,
+or process media yet. The source_key is a future object-storage key; it can be
+a placeholder now. Fake processing waits three seconds and marks the job succeeded.
 
 ## Run
 
@@ -42,6 +42,34 @@ Every POST creates a new registration; retries are not deduplicated yet. There
 is no authentication. Health checks distinguish a live API (/healthz) from
 an API that can reach the database (/readyz); apply the schema before using it.
 
+## Run the worker
+
+With the database and API running, open another terminal:
+
+```sh
+make worker
+```
+
+Register a video using the POST above, then GET its ID to see queued → running →
+succeeded. Success here means only that the fake processor finished its wait;
+there are no output files. No new migration is needed. Existing queued jobs will
+also be consumed, so use development data.
+
+`WORKER_COUNT` defaults to 3 and `WORKER_POLL_INTERVAL` to `1s`. Set these in .env
+or run `make worker WORKER_COUNT=3`. Each slot claims directly from PostgreSQL;
+all slots share the worker process's connection pool. Empty claims and database
+errors wait for the configured interval before checking again.
+
+Read `cmd/worker/main.go` for startup and shutdown, then
+`internal/worker/worker.go` for the loop. Replacing `worker.FakeProcess` with a
+real processor of the same signature leaves the loop intact.
+
+Ctrl+C cancels processing and attempts to mark that job failed using a separate
+five-second database context. A hard kill, failed outcome write, or ambiguous
+claim commit can leave a job running. There are no leases, recovery, retries of
+processing failures, or LISTEN/NOTIFY yet. Do not manually requeue active jobs:
+completion currently checks status, not an ownership token.
+
 ## Read the code in this order
 
 1. internal/httpapi/api.go: routes, JSON validation, calls to the store.
@@ -68,8 +96,7 @@ and its job, then commits. If the job insert fails, the video insert rolls back.
 SQL placeholders ($1, $2, etc.) pass values separately from SQL syntax.
 
 An **index** helps locate rows without scanning the whole table. The queued-job
-index prepares for selecting the oldest queued work. Locks, claiming, and leases
-will come with workers.
+index prepares for selecting the oldest queued work. Row locking and claiming are implemented; leases and recovery are still pending.
 
 Inspect your actual rows:
 
@@ -105,5 +132,5 @@ They check persistence and rollback if creating the job fails.
 ## Next
 
 Add MinIO and real uploads. Only enqueue after confirming a source exists.
-Then add one worker: read a queued job, run FFmpeg, store HLS, and record completion.
-Reach one playable video before adding multiple workers, leases, or retries.
+Replace the fake processor with FFmpeg, store HLS, and record the output location.
+Reach one playable video before adding leases, recovery, or processing retries.

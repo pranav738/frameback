@@ -53,4 +53,4 @@ and gives requests up to ten seconds to finish. The pool closes afterward.
 
 There is no authentication, upload, transcoding, cancellation endpoint, or request
 deduplication yet. Readiness checks database connectivity, not schema correctness.
-See [store.md](store.md) for transactions and planned worker coordination.
+See [store.md](store.md) for transactions and worker coordination.

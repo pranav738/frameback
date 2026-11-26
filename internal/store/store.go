@@ -105,6 +105,24 @@ func (s *Store) ClaimJob(ctx context.Context) (Job, error) {
 	return job, nil
 }
 
+// FinishJob records the processor outcome only if the job is still running.
+// Ownership tokens will be needed before we add leases and reclaiming.
+func (s *Store) FinishJob(ctx context.Context, id string, succeeded bool) error {
+	status := "failed"
+	if succeeded {
+		status = "succeeded"
+	}
+	result, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = $2
+        WHERE id = $1 AND status = 'running'`, id, status)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return fmt.Errorf("job %s is missing or not running", id)
+	}
+	return nil
+}
+
 func (s *Store) GetVideo(ctx context.Context, id string) (Registration, error) {
 	var r Registration
 	err := s.Pool.QueryRow(ctx, `SELECT v.id::text, v.original_filename, v.source_key, v.created_at,
