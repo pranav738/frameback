@@ -14,5 +14,45 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+  minio:
+    build:
+      context: ./docker/minio
+      target: server
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-mediaproc-dev}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-local-development-password}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot setup/tool container. It runs only when explicitly requested.
+  minio-init:
+    build:
+      context: ./docker/minio
+      target: client
+    profiles: ["storage-tools"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-mediaproc-dev}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-local-development-password}
+      S3_BUCKET: ${S3_BUCKET:-recordings}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" >/dev/null
+        mc mb --ignore-existing "local/$$S3_BUCKET"
+        mc anonymous set none "local/$$S3_BUCKET"
+
 volumes:
   postgres_data:
+  minio_data:

@@ -42,6 +42,41 @@ Every POST creates a new registration; retries are not deduplicated yet. There
 is no authentication. Health checks distinguish a live API (/healthz) from
 an API that can reach the database (/readyz); apply the schema before using it.
 
+## Local object storage (setup only)
+
+```sh
+make storage
+```
+
+This builds and starts MinIO, waits for readiness, then runs a short-lived `mc`
+client container to create the `recordings` bucket if needed and disable anonymous
+access. Repeating the command is safe. The first build downloads and compiles
+pinned upstream MinIO/mc releases from `docker/minio/Dockerfile`. The tested
+Docker Hub/Quay images and binary URLs for these tags could not be fetched in
+this environment. Docker caches subsequent builds.
+
+The Go API and worker do **not** use this storage yet; the adapter comes next.
+They still process local source files as documented below.
+
+| Address | Purpose |
+| --- | --- |
+| http://localhost:9000 | S3-compatible storage endpoint |
+| http://localhost:9001 | Browser console; log in with the development credentials |
+
+The example S3 settings in `.env.example` match the local Compose defaults, so an
+existing `.env` without those settings still works. Add overrides to `.env` if
+needed; keep real secrets out of Git. For this local setup the same credentials
+bootstrap MinIO and will later configure the application. `S3_ENDPOINT` and
+`S3_USE_TLS` describe the future host-side client; they do not change the container's
+listener. Setup containers reach `http://minio:9000` on the Compose network instead
+of using the host's localhost address. `S3_BUCKET` selects the bucket to initialize.
+
+The named Docker volume `minio_data` mounts at `/data` inside MinIO. Docker chooses
+its physical directory on your laptop; restarting/recreating the container keeps
+the data. `docker compose stop minio` stops storage. Deleting the volume (including
+`docker compose down -v`) deletes stored objects. Storage setup does not run SQL
+migrations or start either Go program. Both published ports bind to loopback only.
+
 ## Run the worker
 
 With the database and API running, open another terminal:
