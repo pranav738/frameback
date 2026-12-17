@@ -48,8 +48,8 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
 
 - [x] Add the S3 adapter constructor and Put(ctx, key, reader), with a per-operation
   context and no stored request context. See internal/storage/README.md.
-- [ ] Add the application's Get and Delete methods.
-- [ ] Accept an io.Reader for uploads and return a closable reader for downloads.
+- [x] Add the application's Get and Delete methods.
+- [x] Accept an io.Reader for uploads and return a closable reader for downloads.
   Callers must close downloaded bodies.
 - [x] Set 8 MiB parts and sequential upload, and document the buffering budget.
   Do not read the entire file into memory.

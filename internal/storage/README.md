@@ -1,7 +1,7 @@
-# Storage adapter: Put
+# Storage adapter
 
-Only `Put` is implemented. API/worker integration and the application's `Get` and
-`Delete` methods come later. This package does not read environment variables.
+`Put`, `Get` and `Delete` are implemented. API/worker integration comes later.
+This package does not read environment variables.
 
 The caller constructs a `*minio.Client` with endpoint, credentials and TLS settings,
 then calls `storage.NewS3(client, bucket)`. Construction validates the bucket name
@@ -34,6 +34,19 @@ wrapped before entering the SDK so io.ErrUnexpectedEOF cannot be mistaken for a
 normal final short part. That wrapper adds no byte buffering.
 Cancellation also cannot unblock an arbitrary reader that ignores cancellation;
 HTTP source-reader lifetime belongs to the future upload handler.
+
+## Get and Delete
+
+`Get(ctx, key)` returns an io.ReadCloser. It calls Stat before returning because
+SDK GetObject is lazy: missing objects must fail at Get, rather than first Read.
+This lookup adds a metadata request. It does not guarantee later reads succeed.
+Keep the context alive until consumption ends and always close the returned body.
+A typical caller uses io.Copy to stream bytes into a local file or HTTP response.
+
+`Delete(ctx, key)` removes the completed object. Repeating it for an absent key
+succeeds. It neither changes database rows nor aborts incomplete multipart uploads;
+versioned buckets can retain historical versions. Both methods wrap SDK errors
+with the key using %w; use errors.As to inspect a wrapped minio.ErrorResponse.
 
 ## Run tests
 

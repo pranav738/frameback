@@ -55,6 +55,36 @@ func (s *S3) Put(ctx context.Context, key string, body io.Reader) error {
 	return nil
 }
 
+// Get opens an object stream. The caller must close it and keep ctx alive until
+// reading finishes. Stat forces the SDK's lazy lookup so missing objects fail here;
+// later reads can still fail if the connection breaks or the object disappears.
+func (s *S3) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	object, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("get object %q: %w", key, err)
+	}
+	if _, err := object.Stat(); err != nil {
+		object.Close()
+		return nil, fmt.Errorf("get object %q: %w", key, err)
+	}
+	return object, nil
+}
+
+// Delete removes a completed object. An absent key is already deleted and succeeds.
+// This does not remove incomplete multipart uploads or historical object versions.
+func (s *S3) Delete(ctx context.Context, key string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{}); err != nil {
+		return fmt.Errorf("delete object %q: %w", key, err)
+	}
+	return nil
+}
+
 // The SDK treats a bare io.ErrUnexpectedEOF as a normal final short part.
 // Wrap source errors so a truncated input fails instead of publishing success.
 // The wrapper preserves errors.Is and does not buffer or copy the bytes.

@@ -17,7 +17,7 @@ import (
 )
 
 // These tests use the real SDK and MinIO. Raw SDK reads/removals are verification
-// tools, not implementations of the application's future Get/Delete methods.
+// tools for independent checks and cleanup, alongside adapter Get/Delete tests.
 func integrationStorage(t *testing.T) (*S3, *minio.Client, context.Context, string) {
 	t.Helper()
 	endpoint := os.Getenv("TEST_S3_ENDPOINT")
@@ -156,5 +156,75 @@ func TestPutAlreadyCancelled(t *testing.T) {
 	cancel()
 	if err := s.Put(ctx, "unused", strings.NewReader("unused")); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+// Read the uploaded bytes through our adapter, then delete twice. An absent key
+// must fail Get immediately (not only at Read) but remain safe to Delete again.
+func TestGetAndDeleteIntegration(t *testing.T) {
+	s, _, ctx, key := integrationStorage(t)
+	payload := "bytes returned through the storage adapter"
+	if err := s.Put(ctx, key, strings.NewReader(payload)); err != nil {
+		t.Fatal(err)
+	}
+	body, err := s.Get(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	got, err := io.ReadAll(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != payload {
+		t.Fatalf("got %q, want %q", got, payload)
+	}
+	if err := body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := s.Delete(ctx, key); err != nil {
+			t.Fatalf("delete %d: %v", i+1, err)
+		}
+		body, err := s.Get(ctx, key)
+		if body != nil {
+			body.Close()
+			t.Fatal("missing key returned a stream")
+		}
+		var response minio.ErrorResponse
+		if !errors.As(err, &response) || response.Code != "NoSuchKey" {
+			t.Fatalf("expected wrapped NoSuchKey, got %v", err)
+		}
+	}
+}
+
+// Cancelling before a read/delete must preserve the object and return a context
+// error; the same key remains readable through a fresh active context.
+func TestGetAndDeleteCancelledIntegration(t *testing.T) {
+	s, _, ctx, key := integrationStorage(t)
+	if err := s.Put(ctx, key, strings.NewReader("keep me")); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	body, err := s.Get(cancelled, key)
+	if body != nil {
+		body.Close()
+		t.Fatal("cancelled Get returned a stream")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Get: %v", err)
+	}
+	if err := s.Delete(cancelled, key); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Delete: %v", err)
+	}
+	body, err = s.Get(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	got, err := io.ReadAll(body)
+	if err != nil || string(got) != "keep me" {
+		t.Fatalf("cancelled delete changed object: %q, %v", got, err)
 	}
 }
