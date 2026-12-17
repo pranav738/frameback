@@ -18,4 +18,4 @@ Topics to work through later:
 Code: [uploadReader and Put](../internal/storage/s3.go).
 Test: TestPutReaderFailureIntegration in [s3_test.go](../internal/storage/s3_test.go).
 
-Implementation commit: to be recorded after committing the Put adapter.
+Implementation commit: `0b2010377fb9936fd51395125d90a1d10406e9b4` — streaming S3 Put adapter and its tests.
