@@ -46,13 +46,17 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
 
 ### 2. Storage adapter
 
-- [ ] Add a small S3-compatible adapter exposing Put, Get and Delete. Accept
-  context.Context per operation; do not store a request context on the client.
+- [x] Add the S3 adapter constructor and Put(ctx, key, reader), with a per-operation
+  context and no stored request context. See internal/storage/README.md.
+- [ ] Add the application's Get and Delete methods.
 - [ ] Accept an io.Reader for uploads and return a closable reader for downloads.
   Callers must close downloaded bodies.
-- [ ] Choose explicit SDK part-size/concurrency settings and document the resulting
-  per-upload buffering budget. Do not read the entire file into memory.
+- [x] Set 8 MiB parts and sequential upload, and document the buffering budget.
+  Do not read the entire file into memory.
 - [ ] Verify cancellation, errors and cleanup/aborting of incomplete transfers.
+  Put tests verify completed bytes, reader failures (including truncated input),
+  and cancellation against real MinIO. Cancellation can leave incomplete SDK
+  parts; production cleanup/reconciliation remains pending, so this stays unchecked.
 
 ### 3. Upload endpoint and resource limits
 

@@ -1,0 +1,69 @@
+// Package storage adapts the object-storage SDK to application operations.
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/s3utils"
+)
+
+// S3 shares an SDK client and bucket configuration between callers.
+// Request contexts and object keys are passed separately to each operation.
+type S3 struct {
+	client *minio.Client
+	bucket string
+}
+
+// NewS3 wraps an initialized SDK client. It does not connect or create a bucket;
+// main will construct the client, and make storage initializes the local bucket.
+func NewS3(client *minio.Client, bucket string) (*S3, error) {
+	if client == nil {
+		return nil, errors.New("storage client is required")
+	}
+	if err := s3utils.CheckValidBucketName(bucket); err != nil {
+		return nil, fmt.Errorf("storage bucket: %w", err)
+	}
+	return &S3{client: client, bucket: bucket}, nil
+}
+
+// Put stores the reader's bytes at key, waiting for completion or failure.
+// The caller owns the reader and must enforce file-size/admission limits.
+// A repeated key replaces an existing object unless bucket versioning says otherwise.
+func (s *S3) Put(ctx context.Context, key string, body io.Reader) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if body == nil {
+		return errors.New("upload body is required")
+	}
+	_, err := s.client.PutObject(ctx, s.bucket, key, uploadReader{body}, -1, minio.PutObjectOptions{
+		// Generic binary metadata: no conversion or encoding is performed.
+		ContentType: "application/octet-stream",
+		// The unknown-length SDK path buffers one 8 MiB part and uploads sequentially.
+		// These settings bound part buffering per upload, not total application memory.
+		PartSize:              8 * 1024 * 1024,
+		NumThreads:            1,
+		ConcurrentStreamParts: false,
+	})
+	if err != nil {
+		return fmt.Errorf("put object %q: %w", key, err)
+	}
+	return nil
+}
+
+// The SDK treats a bare io.ErrUnexpectedEOF as a normal final short part.
+// Wrap source errors so a truncated input fails instead of publishing success.
+// The wrapper preserves errors.Is and does not buffer or copy the bytes.
+type uploadReader struct{ io.Reader }
+
+func (r uploadReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		return n, fmt.Errorf("read upload body: %w", err)
+	}
+	return n, err
+}
