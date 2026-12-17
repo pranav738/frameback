@@ -71,7 +71,7 @@ current three-slot pool and polling behavior for the happy-path milestone.
 
 - Add `POST /v1/uploads` accepting a multipart file and optional title. Stream the
   file through the API to object storage, rather than buffering it all in memory.
-  Set a configurable total request-size limit, initially 250 MiB, and use upload
+  Limit file bytes to 250 MiB and the complete request to 251 MiB, and use upload
   timeouts suitable for that operation instead of the API's current ten-second
   request/response limits. Fail the upload clearly when the limit is exceeded.
 - Generate IDs and object keys on the server. The original filename is display

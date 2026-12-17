@@ -24,10 +24,10 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
 | Storage setup | Private bucket, persistent local storage, credentials and configuration | compose.yaml, .env.example, setup commands |
 | Storage adapter | Put, Get and Delete operations with contexts, streamed bodies and error returns | internal/storage (new package) |
 | Upload endpoint | POST /v1/uploads; streaming multipart parsing and filename validation | internal/httpapi |
-| Resource limits | 250 MiB file limit, separate multipart overhead bound, concurrent-upload admission and timeouts | Upload handler and API startup configuration |
+| Resource limits | 250 MiB file limit, 251 MiB total request limit, concurrent-upload admission and timeouts | Upload handler and API startup configuration |
 | Object naming | Generate video UUID and originals/<video-id>/source; retain original filename as metadata | Upload handler/application coordination |
 | Registration | Insert supplied video ID, filename, source key and queued job atomically after upload validation completes | internal/store |
-| Failure cleanup | Cancel interrupted transfers; clean objects after confirmed SQL failure; preserve objects on uncertain commit outcomes | Upload/storage coordination |
+| Failure cleanup | Cancel interrupted transfers; clean rejected uploads before registration; retain originals on any registration error | Upload/storage coordination |
 | Worker source handling | Download to a per-job temporary workspace, transcode, then clean local source files | internal/media |
 | Startup wiring | Construct storage clients separately in API and worker processes and inject dependencies | cmd/api/main.go, cmd/worker/main.go |
 | Verification and docs | Exercise storage, limits, failure paths and real upload-to-transcode behavior; document commands | Relevant Go tests and README.md |
@@ -60,57 +60,56 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
 
 ### 3. Upload endpoint and resource limits
 
-- [ ] Add POST /v1/uploads accepting exactly one multipart file. Stream the part
+- [x] Add POST /v1/uploads accepting exactly one multipart file. Stream the part
   rather than using whole-request buffering or temporary spooling by default.
-- [ ] Validate original filename as metadata. Reject caller-supplied object keys.
-- [ ] Enforce a file-byte limit of 250 MiB (262,144,000 bytes), including when the
-  request has no trustworthy Content-Length. Bound multipart overhead separately.
-- [ ] Return 413 for oversized input; reject malformed, missing, empty or extra
+- [x] Validate original filename as metadata. Reject caller-supplied object keys.
+- [x] Enforce a file-byte limit of 250 MiB (262,144,000 bytes), including when the
+  request has no trustworthy Content-Length. Bound the entire request to 251 MiB.
+- [x] Return 413 for oversized input; reject malformed, missing, empty or extra
   file input. Validate the complete multipart request before registering a job.
-- [ ] Bound concurrent uploads and set upload-appropriate deadlines. Revisit the
+- [x] Bound concurrent uploads and set upload-appropriate deadlines. Revisit the
   API's current ten-second read/write timeouts so valid large uploads can finish.
-- [ ] Pass the request-derived context through storage and registration calls;
+- [x] Pass the request-derived context through storage and registration calls;
   use a short child timeout for the database operation after upload.
 
 ### 4. Object naming and database registration
 
-- [ ] Generate the video UUID before uploading; derive originals/<video-id>/source
+- [x] Generate the video UUID before uploading; derive originals/<video-id>/source
   in application code, outside the generic storage adapter.
-- [ ] Refactor Store.Register to accept that video ID. Continue generating the
+- [x] Refactor Store.Register to accept that video ID. Continue generating the
   job ID internally and inserting both rows in one transaction.
-- [ ] Register only after object upload and request validation both succeed.
+- [x] Register only after object upload and request validation both succeed.
   Return the video/job IDs and the new resource's Location.
-- [ ] Remove the old JSON registration route rather than maintaining two public
+- [x] Remove the old JSON registration route rather than maintaining two public
   ingestion paths. Keep GET /v1/videos/{id} and the internal registration operation.
-- [ ] Update existing registration callers/tests for the new method signature.
+- [x] Update existing registration callers/tests for the new method signature.
   The existing schema can store these values; no schema change is required just
   to reinterpret source_key as an object key.
 
 ### 5. Failure cleanup
 
-- [ ] Failed or rejected uploads create no queued job and leave no completed
+- [x] Failed or rejected uploads create no queued job and leave no completed
   original object. If validation fails after upload, delete that new object.
-- [ ] On confirmed SQL registration failure, attempt deletion using a separate,
-  bounded cleanup context, even if the request context is cancelled.
-- [ ] Distinguish uncertain commit outcomes from confirmed rollback. Never blindly
-  delete an original that may belong to a committed job; log enough IDs/keys for
-  later reconciliation. Cross-system atomicity is not provided by a Go context.
-- [ ] Log failed cleanup; document that automatic orphan reconciliation and
+- [x] Keep cleanup before registration separate from the database attempt.
+  After registration is attempted, retain originals on any error and log IDs/keys.
+  This intentionally simple policy accepts orphan files; no commit-outcome
+  classification or custom error type is used.
+- [x] Log failed cleanup; document that automatic orphan reconciliation and
   request idempotency remain later work.
 
 ### 6. Startup wiring and worker input
 
-- [ ] Create a reusable storage client in each process's main.go and pass it into
+- [x] Create a reusable storage client in each process's main.go and pass it into
   the API/media components. Share clients between goroutines within that process.
-- [ ] Replace the worker's local-input lookup with a download from the configured
+- [x] Replace the worker's local-input lookup with a download from the configured
   bucket using the persisted source_key. The worker has its own context, independent
   of the original HTTP upload request.
-- [ ] Download to a temporary workspace, close the object body and local file,
+- [x] Download to a temporary workspace, close the object body and local file,
   invoke FFmpeg only after download completes, and clean the workspace afterward.
-- [ ] Keep the existing bounded worker pool, job claiming and local HLS output.
+- [x] Keep the existing bounded worker pool, job claiming and local HLS output.
   Add appropriate download limits/timeouts; do not hold SQL transactions while
   transferring bytes or encoding.
-- [ ] Document the source_key behavior change for old locally registered jobs;
+- [x] Document the source_key behavior change for old locally registered jobs;
   do not silently treat missing storage objects as local paths.
 
 ### 7. Verification and closeout
@@ -119,8 +118,8 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
   observe its queued job, and verify the worker produces playable local HLS.
 - [ ] Limits: test the exact file limit and one byte over it, missing length,
   malformed multipart data, empty input and multiple file parts.
-- [ ] Failure paths: interrupted upload, storage write failure, SQL rollback,
-  uncertain SQL outcome and cleanup failure; assert that outcomes do not produce
+- [ ] Failure paths: interrupted upload, storage write failure, database errors
+  and cleanup failure; assert that outcomes do not produce
   false success or delete originals of committed jobs.
 - [ ] Worker: storage read failure becomes a failed job; ordinary failure and
   cancellation clean local workspaces.
@@ -135,3 +134,7 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
 Upload HLS output and expose browser playback; add the library and timestamped
 notes; then improve wake-ups, leases/heartbeats, recovery and overload handling.
 Those features are not prerequisites for the storage setup item above.
+
+Implementation note: focused Go tests and static checks run before parent audit.
+External storage/database end-to-end validation is intentionally deferred until
+after audit; verification checkboxes for that run remain open.

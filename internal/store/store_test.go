@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
 	"testing"
@@ -50,7 +51,7 @@ func TestRegistrationIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Store{Pool: pool}
-	r, err := s.Register(ctx, "sample.mp4", "originals/sample.mp4")
+	r, err := s.Register(ctx, uuid.NewString(), "sample.mp4", "originals/sample.mp4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestRegistrationIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, "ALTER TABLE jobs ADD CONSTRAINT reject_test_jobs CHECK (status <> 'queued') NOT VALID"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Register(ctx, "rollback.mp4", "originals/rollback.mp4"); err == nil {
+	if _, err := s.Register(ctx, uuid.NewString(), "rollback.mp4", "originals/rollback.mp4"); err == nil {
 		t.Fatal("expected job insert failure")
 	}
 	var count int

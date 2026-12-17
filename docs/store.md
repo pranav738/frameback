@@ -19,7 +19,7 @@ job; the registration transaction ensures our API creates both together.
 
 `Register` performs this sequence:
 
-1. Generate the video and job UUIDs.
+1. Accept the video UUID generated before upload and generate the job UUID.
 2. Call `Pool.Begin(ctx)` to acquire a connection and start a transaction.
 3. Schedule `tx.Rollback(ctx)` with `defer` for error paths.
 4. Insert the video using `tx.QueryRow(...).Scan(...)`.
@@ -89,7 +89,7 @@ and waits for them with a local WaitGroup. Each slot calls `work(ctx)` and claim
 directly from PostgreSQL. The default is three slots; no Go job channel is used.
 
 Claims have a five-second child context, cancelled immediately after each call.
-The fake processor uses the shutdown context and waits three seconds. `FinishJob`
+The FFmpeg processor uses the shutdown context to control its child process. `FinishJob`
 changes a running job to succeeded or failed; it rejects missing/non-running jobs.
 Outcome writes have a separate five-second context so shutdown cancellation does
 not immediately prevent recording failure. A failed outcome write is logged.
@@ -97,4 +97,7 @@ not immediately prevent recording failure. A failed outcome write is logged.
 Empty claims and claim errors wait for the configured polling interval. The wait
 is interruptible by shutdown. There is no jitter or notification listener yet.
 A hard kill or ambiguous commit can leave jobs running. No leases, ownership
-tokens, automatic recovery, FFmpeg invocation, or output files exist yet.
+tokens, or automatic recovery exist yet. FFmpeg produces local HLS output in a
+temporary directory and publishes it before recording success. The filesystem
+rename and database write are not atomic together; a crash between them can leave
+completed output with a running job. Output paths are derived from job IDs.

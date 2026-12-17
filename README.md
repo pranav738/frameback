@@ -2,19 +2,20 @@
 
 A Go media-processing service. Target: [starting-plan.md](starting-plan.md).
 
-Current milestone: register video metadata and its queued job atomically, then
-run a separate worker with fake processing. This does **not** upload, validate,
-or process media yet. The source_key is a future object-storage key; it can be
-a placeholder now. Fake processing waits three seconds and marks the job succeeded.
+Current milestone: upload a video to private object storage, claim its job from
+PostgreSQL, and convert it to one 360p HLS stream using FFmpeg. One Go worker
+process runs three processing goroutines, each launching at most one FFmpeg child
+process. Workers download originals before conversion. HLS output remains local.
 
 ## Run
 
-Requires Go 1.22+, Docker Compose, and Make. The API runs on your host.
+Requires Go 1.22+, Docker Compose, Make, and FFmpeg on PATH. The API runs on your host.
 Database credentials in this scaffold are for local development.
 
 ```sh
 cp .env.example .env
 make db
+make storage
 make migrate
 make run
 ```
@@ -28,7 +29,7 @@ In another terminal:
 ```sh
 curl -i http://127.0.0.1:8080/healthz
 curl -i http://127.0.0.1:8080/readyz
-curl -i http://127.0.0.1:8080/v1/videos -H 'Content-Type: application/json' -d '{"original_filename":"sample.mp4","source_key":"originals/sample.mp4"}'
+curl -i http://127.0.0.1:8080/v1/uploads -F 'file=@/path/to/video.mp4'
 ```
 
 POST returns 201, a Location header, and a JSON object containing video and job.
@@ -42,7 +43,7 @@ Every POST creates a new registration; retries are not deduplicated yet. There
 is no authentication. Health checks distinguish a live API (/healthz) from
 an API that can reach the database (/readyz); apply the schema before using it.
 
-## Local object storage (setup only)
+## Local object storage
 
 ```sh
 make storage
@@ -55,8 +56,8 @@ pinned upstream MinIO/mc releases from `docker/minio/Dockerfile`. The tested
 Docker Hub/Quay images and binary URLs for these tags could not be fetched in
 this environment. Docker caches subsequent builds.
 
-The Go API and worker do **not** use this storage yet; the adapter comes next.
-They still process local source files as documented below.
+The Go API and worker use this storage for original files. Add all S3_* values
+from .env.example to your existing .env before starting either process.
 
 | Address | Purpose |
 | --- | --- |
@@ -64,10 +65,11 @@ They still process local source files as documented below.
 | http://localhost:9001 | Browser console; log in with the development credentials |
 
 The example S3 settings in `.env.example` match the local Compose defaults, so an
-existing `.env` without those settings still works. Add overrides to `.env` if
-needed; keep real secrets out of Git. For this local setup the same credentials
-bootstrap MinIO and will later configure the application. `S3_ENDPOINT` and
-`S3_USE_TLS` describe the future host-side client; they do not change the container's
+existing `.env` without those settings still works for `make storage`. The Go
+programs require those settings explicitly; add them to `.env` before starting
+the API or worker. Keep real secrets out of Git. For this local setup the same credentials
+bootstrap MinIO and configure the application. `S3_ENDPOINT` and
+`S3_USE_TLS` describe the host-side client; they do not change the container's
 listener. Setup containers reach `http://minio:9000` on the Compose network instead
 of using the host's localhost address. `S3_BUCKET` selects the bucket to initialize.
 
@@ -77,37 +79,44 @@ the data. `docker compose stop minio` stops storage. Deleting the volume (includ
 `docker compose down -v`) deletes stored objects. Storage setup does not run SQL
 migrations or start either Go program. Both published ports bind to loopback only.
 
-## Run the worker
+## Upload and process recordings
 
-With the database and API running, open another terminal:
+Start `make db`, `make storage`, apply the existing migration once on a fresh
+application database, then start `make run` and `make worker` in separate terminals.
+Add the S3_* settings from .env.example to your existing .env (do not overwrite
+other values). POST /v1/videos JSON registration has been removed; use:
 
 ```sh
-make worker
+curl -i http://127.0.0.1:8080/v1/uploads -F 'file=@/path/to/video.mp4'
 ```
 
-Register a video using the POST above, then GET its ID to see queued → running →
-succeeded. Success here means only that the fake processor finished its wait;
-there are no output files. No new migration is needed. Existing queued jobs will
-also be consumed, so use development data.
+Exactly one file field is accepted; no title/additional fields yet. File bytes are
+limited to 250 MiB; the complete request is limited to 251 MiB. Four uploads can be active per
+API process; excess requests get 503 with Retry-After. Upload I/O and operation
+contexts allow fifteen minutes; SQL registration has its own five-second budget.
+The response contains video/job IDs; GET /v1/videos/VIDEO_UUID still reports status.
+Original keys are generated server-side. HLS stays under data/output/JOB_UUID.
+After the job succeeds, play it with:
 
-`WORKER_COUNT` defaults to 3 and `WORKER_POLL_INTERVAL` to `1s`. Set these in .env
-or run `make worker WORKER_COUNT=3`. Each slot claims directly from PostgreSQL;
-all slots share the worker process's connection pool. Empty claims and database
-errors wait for the configured interval before checking again.
+```sh
+ffplay data/output/JOB_UUID/index.m3u8
+```
 
-Read `cmd/worker/main.go` for startup and shutdown, then
-`internal/worker/worker.go` for the loop. Replacing `worker.FakeProcess` with a
-real processor of the same signature leaves the loop intact.
+Old queued local-path registrations are not valid storage objects and will fail
+in the running worker; re-upload their originals. Storage is now required by both
+programs. Source files are downloaded into temporary workspaces (250 MiB limit,
+fifteen-minute download timeout) and removed after ordinary processing exits.
 
-Ctrl+C cancels processing and attempts to mark that job failed using a separate
-five-second database context. A hard kill, failed outcome write, or ambiguous
-claim commit can leave a job running. There are no leases, recovery, retries of
-processing failures, or LISTEN/NOTIFY yet. Do not manually requeue active jobs:
-completion currently checks status, not an ownership token.
+Once database registration is attempted, errors retain the uploaded original and
+log its video ID/key. This simple policy can leave orphan objects; commit outcomes
+are not specially classified. Rejected uploads before registration still get cleanup.
+Incomplete transfers get a separate bounded abort attempt after failures; a crash
+or failed cleanup can still leave orphan objects/parts. No automatic reconciliation,
+request idempotency, leases or crash recovery is provided by this change.
 
 ## Read the code in this order
 
-1. internal/httpapi/api.go: routes, JSON validation, calls to the store.
+1. internal/httpapi/api.go and upload.go: routes, upload validation, storage and registration.
 2. internal/store/store.go: SQL and the registration transaction.
 3. migrations/001_initial.sql: the data the database will accept.
 4. cmd/api/main.go: wiring, timeouts, and shutdown.
@@ -120,7 +129,7 @@ Further notes: [API](docs/api.md), [store and transactions](docs/store.md), and
 ## Learn the database through this feature
 
 A **table** contains rows with defined columns. Videos describe source media;
-jobs describe work. The video bytes will live in object storage.
+jobs describe work. Original video bytes live in object storage; only download workspaces are local.
 
 A **primary key** uniquely identifies a row (a UUID here). A **foreign key**
 links rows: jobs.video_id must refer to an existing video. Its UNIQUE constraint
@@ -162,10 +171,11 @@ TEST_DATABASE_URL='postgres://mediaproc:mediaproc@localhost:5432/mediaproc?sslmo
 ```
 
 Database tests are opt-in, create an isolated schema, and remove it afterward.
-They check persistence and rollback if creating the job fails.
+They check persistence, locking, and rollback. Media tests use FFmpeg and ffprobe
+when installed; the opt-in media/database integration test runs three real jobs
+through the worker pool in an isolated schema. Tests never consume application jobs.
 
 ## Next
 
-Add MinIO and real uploads. Only enqueue after confirming a source exists.
-Replace the fake processor with FFmpeg, store HLS, and record the output location.
-Reach one playable video before adding leases, recovery, or processing retries.
+Upload HLS output to storage and add browser playback.
+Add the second rendition and browser playback, then leases, recovery, and retries.

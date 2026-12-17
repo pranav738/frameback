@@ -12,11 +12,9 @@ func TestRejectInvalidRequests(t *testing.T) {
 		name, method, path, body, contentType string
 		status                                int
 	}{
-		{"missing filename", "POST", "/v1/videos", `{"source_key":"x"}`, "application/json", 400},
-		{"unknown field", "POST", "/v1/videos", `{"original_filename":"x","source_key":"y","extra":true}`, "application/json", 400},
-		{"trailing JSON", "POST", "/v1/videos", `{"original_filename":"x","source_key":"y"} {}`, "application/json", 400},
-		{"content type", "POST", "/v1/videos", "{}", "text/plain", 415},
-		{"oversized", "POST", "/v1/videos", `{"original_filename":"` + strings.Repeat("x", 9000) + `"}`, "application/json", 400},
+		{"removed registration", "POST", "/v1/videos", "{}", "application/json", 404},
+		{"content type", "POST", "/v1/uploads", "{}", "application/json", 415},
+		{"missing file", "POST", "/v1/uploads", "--x--\r\n", "multipart/form-data; boundary=x", 400},
 		{"invalid UUID", "GET", "/v1/videos/not-a-uuid", "", "", 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

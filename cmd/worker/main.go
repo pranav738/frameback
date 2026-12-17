@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"mediaproc/internal/media"
+	"mediaproc/internal/storage"
 	"mediaproc/internal/store"
 	"mediaproc/internal/worker"
 )
@@ -59,13 +61,34 @@ func run() error {
 		return err
 	}
 	s := &store.Store{Pool: pool}
+	inputDir := os.Getenv("MEDIA_INPUT_DIR")
+	if inputDir == "" {
+		inputDir = "./data/input"
+	}
+	outputDir := os.Getenv("MEDIA_OUTPUT_DIR")
+	if outputDir == "" {
+		outputDir = "./data/output"
+	}
+	objects, err := storage.FromEnv()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(inputDir, 0700); err != nil {
+		return err
+	}
+	processor, err := media.NewFFmpeg(s, inputDir, outputDir)
+	if err != nil {
+		return err
+	}
 
-	slog.Info("worker starting with fake processor", "slots", count, "poll_interval", interval)
+	processor.SetSourceStorage(objects)
+
+	slog.Info("worker starting with FFmpeg", "slots", count, "poll_interval", interval)
 	workers := &worker.Pool{
 		Concurrency:  count,
 		PollInterval: interval,
 		Store:        s,
-		Process:      worker.FakeProcess,
+		Process:      processor.Process,
 	}
 	return workers.Run(ctx)
 }

@@ -97,3 +97,12 @@ func (r uploadReader) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
+
+// AbortIncomplete is for unique per-request keys; never share a key across uploads.
+// Use a fresh bounded cleanup context after cancellation.
+func (s *S3) AbortIncomplete(ctx context.Context, key string) error {
+	if err := s.client.RemoveIncompleteUpload(ctx, s.bucket, key); err != nil {
+		return fmt.Errorf("abort incomplete %q: %w", key, err)
+	}
+	return nil
+}
