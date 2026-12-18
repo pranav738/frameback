@@ -1,6 +1,6 @@
-# mediaproc
+# Frameback
 
-A Go media-processing service. Target: [starting-plan.md](starting-plan.md).
+A collaborative video review app for uploading recordings, watching playback, and leaving timestamped feedback. Built with Go, PostgreSQL, MinIO, and FFmpeg. Target: [starting-plan.md](starting-plan.md).
 
 Current milestone: upload a video to private object storage, claim its job from
 PostgreSQL, and convert it to one 360p HLS stream using FFmpeg. One Go worker
