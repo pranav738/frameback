@@ -91,7 +91,7 @@ curl -i http://127.0.0.1:8080/v1/uploads -F 'file=@/path/to/video.mp4'
 ```
 
 Exactly one file field is accepted; no title/additional fields yet. File bytes are
-limited to 250 MiB; the complete request is limited to 251 MiB. Four uploads can be active per
+limited to 1 GiB; the complete request is limited to 1025 MiB. Four uploads can be active per
 API process; excess requests get 503 with Retry-After. Upload I/O and operation
 contexts allow fifteen minutes; SQL registration has its own five-second budget.
 The response contains video/job IDs; GET /v1/videos/VIDEO_UUID still reports status.
@@ -104,7 +104,7 @@ ffplay data/output/JOB_UUID/index.m3u8
 
 Old queued local-path registrations are not valid storage objects and will fail
 in the running worker; re-upload their originals. Storage is now required by both
-programs. Source files are downloaded into temporary workspaces (250 MiB limit,
+programs. Source files are downloaded into temporary workspaces (1 GiB limit,
 fifteen-minute download timeout) and removed after ordinary processing exits.
 
 Once database registration is attempted, errors retain the uploaded original and

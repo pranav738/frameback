@@ -90,7 +90,7 @@ func (f *FFmpeg) Process(ctx context.Context, job store.Job) error {
 	if err != nil {
 		return err
 	}
-	n, copyErr := io.Copy(file, io.LimitReader(body, 250*1024*1024+1))
+	n, copyErr := io.Copy(file, io.LimitReader(body, 1024*1024*1024+1))
 	closeErr := file.Close()
 	if copyErr != nil {
 		return copyErr
@@ -98,8 +98,8 @@ func (f *FFmpeg) Process(ctx context.Context, job store.Job) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if n > 250*1024*1024 {
-		return fmt.Errorf("stored source exceeds 250 MiB")
+	if n > 1024*1024*1024 {
+		return fmt.Errorf("stored source exceeds 1 GiB")
 	}
 	if err := body.Close(); err != nil {
 		return err
@@ -254,4 +254,6 @@ func (d *diagnosticTail) Write(p []byte) (int, error) {
 // SetSourceStorage selects object-storage originals. Configure before starting workers.
 func (f *FFmpeg) SetSourceStorage(objects interface {
 	Get(context.Context, string) (io.ReadCloser, error)
-}) { f.objects = objects }
+}) {
+	f.objects = objects
+}

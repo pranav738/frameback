@@ -24,7 +24,7 @@ func (f *fakeObjects) Put(_ context.Context, _ string, r io.Reader) error {
 func (f *fakeObjects) Delete(context.Context, string) error          { f.deleted = true; return nil }
 func (f *fakeObjects) AbortIncomplete(context.Context, string) error { f.aborted = true; return nil }
 
-// Small limits exercise exact-limit and overflow behavior without allocating 250MiB.
+// Small limits exercise exact-limit and overflow behavior without allocating a large payload.
 func TestFileReaderLimit(t *testing.T) {
 	for _, size := range []int{3, 4, 5} {
 		r := &fileReader{source: strings.NewReader(strings.Repeat("x", size)), remaining: 4}
@@ -65,7 +65,7 @@ func TestRejectedUploadCleanup(t *testing.T) {
 	}
 }
 
-// Framing/trailing bytes are allowed within the total 251 MiB request budget.
+// Framing/trailing bytes are allowed within the total 1025 MiB request budget.
 // Generate large epilogues as a stream instead of allocating a giant byte slice.
 func TestUploadRequestLimit(t *testing.T) {
 	var encoded bytes.Buffer

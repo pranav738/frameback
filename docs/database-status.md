@@ -55,7 +55,7 @@ The migration runs inside `BEGIN` / `COMMIT`, so it creates the initial tables a
 
 The schema describes what PostgreSQL stores and enforces. The HTTP API adds request rules and response behavior:
 
-- `POST /v1/uploads` accepts exactly one multipart file field, capped at 250 MiB. The server generates the source key and uploads before inserting rows.
+- `POST /v1/uploads` accepts exactly one multipart file field, capped at 1 GiB. The server generates the source key and uploads before inserting rows.
 - The API generates the video UUID before upload; the Go store generates the job UUID. The API does not accept IDs or job statuses from the caller.
 - Registration inserts the video and its job in one transaction. If either insert fails, the transaction is rolled back; on success, the API returns both rows with `201 Created`.
 - `GET /v1/videos/{id}` validates UUID syntax, then returns the video joined to its job. A missing result becomes `404 Not Found`.

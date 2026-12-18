@@ -14,10 +14,10 @@ import (
 	"github.com/google/uuid"
 )
 
-const maxFileBytes int64 = 250 * 1024 * 1024
-const maxRequestBytes int64 = 251 * 1024 * 1024
+const maxFileBytes int64 = 1024 * 1024 * 1024
+const maxRequestBytes int64 = maxFileBytes + 1024*1024
 
-var errFileTooLarge = errors.New("file exceeds 250 MiB")
+var errFileTooLarge = errors.New("file exceeds 1 GiB")
 
 type sourceError struct{ err error }
 

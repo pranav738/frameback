@@ -24,7 +24,7 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
 | Storage setup | Private bucket, persistent local storage, credentials and configuration | compose.yaml, .env.example, setup commands |
 | Storage adapter | Put, Get and Delete operations with contexts, streamed bodies and error returns | internal/storage (new package) |
 | Upload endpoint | POST /v1/uploads; streaming multipart parsing and filename validation | internal/httpapi |
-| Resource limits | 250 MiB file limit, 251 MiB total request limit, concurrent-upload admission and timeouts | Upload handler and API startup configuration |
+| Resource limits | 1 GiB file limit, 1025 MiB total request limit, concurrent-upload admission and timeouts | Upload handler and API startup configuration |
 | Object naming | Generate video UUID and originals/<video-id>/source; retain original filename as metadata | Upload handler/application coordination |
 | Registration | Insert supplied video ID, filename, source key and queued job atomically after upload validation completes | internal/store |
 | Failure cleanup | Cancel interrupted transfers; clean rejected uploads before registration; retain originals on any registration error | Upload/storage coordination |
@@ -63,8 +63,8 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
 - [x] Add POST /v1/uploads accepting exactly one multipart file. Stream the part
   rather than using whole-request buffering or temporary spooling by default.
 - [x] Validate original filename as metadata. Reject caller-supplied object keys.
-- [x] Enforce a file-byte limit of 250 MiB (262,144,000 bytes), including when the
-  request has no trustworthy Content-Length. Bound the entire request to 251 MiB.
+- [x] Enforce a file-byte limit of 1 GiB (1,073,741,824 bytes), including when the
+  request has no trustworthy Content-Length. Bound the entire request to 1025 MiB.
 - [x] Return 413 for oversized input; reject malformed, missing, empty or extra
   file input. Validate the complete multipart request before registering a job.
 - [x] Bound concurrent uploads and set upload-appropriate deadlines. Revisit the
@@ -114,8 +114,16 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
 
 ### 7. Verification and closeout
 
-- [ ] Integration: upload a real small video, verify original bytes in storage,
+- [x] Integration: upload a real small video, verify original bytes in storage,
   observe its queued job, and verify the worker produces playable local HLS.
+  Verified 2026-12-18 before raising the cap: the supplied 651 MiB recording
+  exceeded the previous 250 MiB file limit and
+  returned 413 with no job, completed object, or incomplete upload. A 30-second
+  stream-copy excerpt (3,027,229 bytes) was uploaded three times; stored originals
+  matched SHA-256/size, all three jobs started before any finished, and all outputs
+  passed full FFmpeg decoding with H.264 video at 360 pixels high. Temporary source
+  workspaces were empty afterward. The run used a separate bucket, PostgreSQL
+  schema, and API port; its bucket/schema were removed after verification.
 - [ ] Limits: test the exact file limit and one byte over it, missing length,
   malformed multipart data, empty input and multiple file parts.
 - [ ] Failure paths: interrupted upload, storage write failure, database errors
@@ -135,6 +143,6 @@ Upload HLS output and expose browser playback; add the library and timestamped
 notes; then improve wake-ups, leases/heartbeats, recovery and overload handling.
 Those features are not prerequisites for the storage setup item above.
 
-Implementation note: focused Go tests and static checks run before parent audit.
-External storage/database end-to-end validation is intentionally deferred until
-after audit; verification checkboxes for that run remain open.
+Implementation note: focused tests and static checks ran before parent audit.
+The happy-path external integration above has now passed. Remaining unchecked
+verification items cover additional failure/admission scenarios and closeout.

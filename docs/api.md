@@ -15,8 +15,8 @@ registered method through the `http.HandlerFunc` adapter.
 | `GET /v1/videos/{id}` | Returns video and job together; invalid UUID gives 400, missing row gives 404 |
 
 POST accepts multipart/form-data with exactly one field named file. It streams
-at most 250 MiB of file bytes to object storage and limits the entire request to
-251 MiB, including multipart framing and trailing bytes. Overhead has no separate limit. Server-generated UUIDs determine
+at most 1 GiB of file bytes to object storage and limits the entire request to
+1025 MiB, including multipart framing and trailing bytes. Overhead has no separate limit. Server-generated UUIDs determine
 object keys; caller-supplied keys and additional form fields are rejected.
 
 Four uploads may run concurrently per API process. Excess requests receive 503
