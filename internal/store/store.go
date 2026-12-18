@@ -40,13 +40,9 @@ func newID() (string, error) {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
-// Register commits both rows together. On failure, neither row should remain.
-func (s *Store) Register(ctx context.Context, filename, key string) (Registration, error) {
+// Register inserts the video and job in one transaction and returns database errors directly.
+func (s *Store) Register(ctx context.Context, videoID, filename, key string) (Registration, error) {
 	var r Registration
-	videoID, err := newID()
-	if err != nil {
-		return r, err
-	}
 	jobID, err := newID()
 	if err != nil {
 		return r, err
@@ -105,6 +101,24 @@ func (s *Store) ClaimJob(ctx context.Context) (Job, error) {
 	return job, nil
 }
 
+// FinishJob records the processor outcome only if the job is still running.
+// Ownership tokens will be needed before we add leases and reclaiming.
+func (s *Store) FinishJob(ctx context.Context, id string, succeeded bool) error {
+	status := "failed"
+	if succeeded {
+		status = "succeeded"
+	}
+	result, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = $2
+        WHERE id = $1 AND status = 'running'`, id, status)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return fmt.Errorf("job %s is missing or not running", id)
+	}
+	return nil
+}
+
 func (s *Store) GetVideo(ctx context.Context, id string) (Registration, error) {
 	var r Registration
 	err := s.Pool.QueryRow(ctx, `SELECT v.id::text, v.original_filename, v.source_key, v.created_at,
@@ -114,3 +128,6 @@ func (s *Store) GetVideo(ctx context.Context, id string) (Registration, error) {
 		&r.Job.ID, &r.Job.VideoID, &r.Job.Status, &r.Job.CreatedAt)
 	return r, err
 }
+
+// Ping checks database connectivity for HTTP readiness.
+func (s *Store) Ping(ctx context.Context) error { return s.Pool.Ping(ctx) }

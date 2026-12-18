@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"os"
 	"testing"
 	"time"
@@ -65,7 +66,7 @@ func claimTestStore(t *testing.T) (*Store, context.Context) {
 // then returns the job so a test can compare its ID with the claimed job's ID.
 func registerClaimTestJob(t *testing.T, s *Store, ctx context.Context) Job {
 	t.Helper()
-	r, err := s.Register(ctx, "sample.mp4", "originals/sample.mp4")
+	r, err := s.Register(ctx, uuid.NewString(), "sample.mp4", "originals/sample.mp4")
 	if err != nil {
 		t.Fatal(err)
 	}

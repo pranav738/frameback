@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"mediaproc/internal/httpapi"
+	"mediaproc/internal/storage"
 	"mediaproc/internal/store"
 )
 
@@ -44,7 +45,11 @@ func run() error {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
-	api := &httpapi.API{Store: &store.Store{Pool: pool}}
+	objects, err := storage.FromEnv()
+	if err != nil {
+		return err
+	}
+	api := &httpapi.API{Store: &store.Store{Pool: pool}, Objects: objects}
 	srv := &http.Server{
 		Addr: addr, Handler: api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
