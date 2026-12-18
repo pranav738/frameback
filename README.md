@@ -5,7 +5,7 @@ A Go media-processing service. Target: [starting-plan.md](starting-plan.md).
 Current milestone: upload a video to private object storage, claim its job from
 PostgreSQL, and convert it to one 360p HLS stream using FFmpeg. One Go worker
 process runs three processing goroutines, each launching at most one FFmpeg child
-process. Workers download originals before conversion. HLS output remains local.
+process. Workers download originals before conversion and upload the finished HLS to MinIO.
 
 ## Run
 
@@ -95,7 +95,15 @@ limited to 1 GiB; the complete request is limited to 1025 MiB. Four uploads can 
 API process; excess requests get 503 with Retry-After. Upload I/O and operation
 contexts allow fifteen minutes; SQL registration has its own five-second budget.
 The response contains video/job IDs; GET /v1/videos/VIDEO_UUID still reports status.
-Original keys are generated server-side. HLS stays under data/output/JOB_UUID.
+Original keys are generated server-side. HLS is stored under
+`processed/JOB_UUID/360p/` in the configured bucket, with a local copy retained
+under `data/output/JOB_UUID`. Segments upload first, then `index.m3u8`; the job
+only succeeds after all uploads complete. Publication has a fifteen-minute timeout.
+A failed publication leaves partial objects and local files for later cleanup.
+The playlist key is derived from the job ID; no schema change is needed.
+The bucket remains private; a browser playback endpoint is the next step.
+Each FFmpeg child uses four encoder threads; decoder and filter threads remain
+limited to one. WORKER_COUNT controls simultaneous jobs, separately from this.
 After the job succeeds, play it with:
 
 ```sh
@@ -175,7 +183,12 @@ They check persistence, locking, and rollback. Media tests use FFmpeg and ffprob
 when installed; the opt-in media/database integration test runs three real jobs
 through the worker pool in an isolated schema. Tests never consume application jobs.
 
+`TestPublishIntegration` is opt-in with `TEST_S3_ENDPOINT`, `TEST_S3_BUCKET`,
+`TEST_S3_ACCESS_KEY`, `TEST_S3_SECRET_KEY`, and `TEST_S3_USE_TLS` matching your
+MinIO configuration. It generates a five-second video, publishes HLS, downloads
+the files into a separate directory, verifies their bytes, and decodes them.
+Its objects are deleted afterward.
+
 ## Next
 
-Upload HLS output to storage and add browser playback.
-Add the second rendition and browser playback, then leases, recovery, and retries.
+Add browser playback, then the second rendition, leases, recovery, and retries.

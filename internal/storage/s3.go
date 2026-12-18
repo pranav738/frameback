@@ -31,16 +31,17 @@ func NewS3(client *minio.Client, bucket string) (*S3, error) {
 }
 
 // Put stores the reader's bytes at key, waiting for completion or failure.
+// Size is the byte count, or -1 for an unknown-length stream.
 // The caller owns the reader and must enforce file-size/admission limits.
 // A repeated key replaces an existing object unless bucket versioning says otherwise.
-func (s *S3) Put(ctx context.Context, key string, body io.Reader) error {
+func (s *S3) Put(ctx context.Context, key string, body io.Reader, size int64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if body == nil {
 		return errors.New("upload body is required")
 	}
-	_, err := s.client.PutObject(ctx, s.bucket, key, uploadReader{body}, -1, minio.PutObjectOptions{
+	_, err := s.client.PutObject(ctx, s.bucket, key, uploadReader{body}, size, minio.PutObjectOptions{
 		// Generic binary metadata: no conversion or encoding is performed.
 		ContentType: "application/octet-stream",
 		// The unknown-length SDK path buffers one 8 MiB part and uploads sequentially.

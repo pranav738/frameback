@@ -15,12 +15,16 @@ import (
 	"mediaproc/internal/store"
 )
 
+// ObjectStorage is the worker's source reader and output publisher.
+type ObjectStorage interface {
+	Get(context.Context, string) (io.ReadCloser, error)
+	Put(context.Context, string, io.Reader, int64) error
+}
+
 // FFmpeg supplies the pool's processing function. Each call starts a separate
 // FFmpeg child process; it shares only immutable configuration with other calls.
 type FFmpeg struct {
-	objects interface {
-		Get(context.Context, string) (io.ReadCloser, error)
-	}
+	objects   ObjectStorage
 	store     *store.Store
 	binary    string
 	inputDir  string
@@ -109,7 +113,12 @@ func (f *FFmpeg) Process(ctx context.Context, job store.Job) error {
 	if err != nil {
 		return err
 	}
-	return f.transcode(ctx, relative, job.ID)
+	if err := f.transcode(ctx, relative, job.ID); err != nil {
+		return err
+	}
+	publishCtx, cancelPublish := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancelPublish()
+	return f.publish(publishCtx, job.ID)
 }
 
 func (f *FFmpeg) sourcePath(key string) (string, error) {
@@ -165,7 +174,7 @@ func (f *FFmpeg) transcode(ctx context.Context, key, jobID string) error {
 		"-map", "0:v:0", "-map", "0:a:0?",
 		"-filter_threads", "1", "-vf", "fps=24,scale=w=trunc(360*dar/2)*2:h=360,setsar=1",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-		"-threads", "1", "-g", "96", "-keyint_min", "96", "-sc_threshold", "0", "-flags", "+cgop",
+		"-threads", "4", "-g", "96", "-keyint_min", "96", "-sc_threshold", "0", "-flags", "+cgop",
 		"-c:a", "aac", "-b:a", "128k",
 		"-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod",
 		"-hls_flags", "independent_segments", "-hls_segment_filename", "segment_%03d.ts", "index.m3u8",
@@ -196,7 +205,7 @@ func (f *FFmpeg) transcode(ctx context.Context, key, jobID string) error {
 	if err := os.Rename(temporary, finalDir); err != nil {
 		return fmt.Errorf("publish HLS directory: %w", err)
 	}
-	slog.Info("HLS output published", "job_id", jobID, "playlist", filepath.Join(finalDir, "index.m3u8"))
+	slog.Info("local HLS completed", "job_id", jobID, "playlist", filepath.Join(finalDir, "index.m3u8"))
 	return nil
 }
 
@@ -251,9 +260,5 @@ func (d *diagnosticTail) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// SetSourceStorage selects object-storage originals. Configure before starting workers.
-func (f *FFmpeg) SetSourceStorage(objects interface {
-	Get(context.Context, string) (io.ReadCloser, error)
-}) {
-	f.objects = objects
-}
+// SetStorage configures source reads and output writes before workers start.
+func (f *FFmpeg) SetStorage(objects ObjectStorage) { f.objects = objects }

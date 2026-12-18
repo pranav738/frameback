@@ -63,7 +63,7 @@ func integrationStorage(t *testing.T) (*S3, *minio.Client, context.Context, stri
 func TestPutIntegration(t *testing.T) {
 	s, client, ctx, key := integrationStorage(t)
 	payload := bytes.Repeat([]byte("abcdefgh"), 1024*1024+3)
-	if err := s.Put(ctx, key, bytes.NewReader(payload)); err != nil {
+	if err := s.Put(ctx, key, bytes.NewReader(payload), -1); err != nil {
 		t.Fatal(err)
 	}
 	object, err := client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
@@ -97,7 +97,7 @@ func TestPutReaderFailureIntegration(t *testing.T) {
 		t.Run(sourceErr.Error(), func(t *testing.T) {
 			s, client, ctx, key := integrationStorage(t)
 			reader := io.MultiReader(io.LimitReader(repeatReader{}, 8*1024*1024), brokenReader{sourceErr})
-			if err := s.Put(ctx, key, reader); !errors.Is(err, sourceErr) {
+			if err := s.Put(ctx, key, reader, -1); !errors.Is(err, sourceErr) {
 				t.Fatalf("expected source error, got %v", err)
 			}
 			_, err := client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
@@ -123,7 +123,7 @@ func TestPutCancellationIntegration(t *testing.T) {
 	uploadCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	reader := io.MultiReader(io.LimitReader(repeatReader{}, 8*1024*1024), cancelReader{cancel})
-	if err := s.Put(uploadCtx, key, reader); !errors.Is(err, context.Canceled) {
+	if err := s.Put(uploadCtx, key, reader, -1); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected cancellation, got %v", err)
 	}
 	_, err := client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
@@ -154,7 +154,7 @@ func TestPutAlreadyCancelled(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := s.Put(ctx, "unused", strings.NewReader("unused")); !errors.Is(err, context.Canceled) {
+	if err := s.Put(ctx, "unused", strings.NewReader("unused"), -1); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -164,7 +164,7 @@ func TestPutAlreadyCancelled(t *testing.T) {
 func TestGetAndDeleteIntegration(t *testing.T) {
 	s, _, ctx, key := integrationStorage(t)
 	payload := "bytes returned through the storage adapter"
-	if err := s.Put(ctx, key, strings.NewReader(payload)); err != nil {
+	if err := s.Put(ctx, key, strings.NewReader(payload), int64(len(payload))); err != nil {
 		t.Fatal(err)
 	}
 	body, err := s.Get(ctx, key)
@@ -202,7 +202,7 @@ func TestGetAndDeleteIntegration(t *testing.T) {
 // error; the same key remains readable through a fresh active context.
 func TestGetAndDeleteCancelledIntegration(t *testing.T) {
 	s, _, ctx, key := integrationStorage(t)
-	if err := s.Put(ctx, key, strings.NewReader("keep me")); err != nil {
+	if err := s.Put(ctx, key, strings.NewReader("keep me"), 7); err != nil {
 		t.Fatal(err)
 	}
 	cancelled, cancel := context.WithCancel(ctx)

@@ -81,7 +81,7 @@ func run() error {
 		return err
 	}
 
-	processor.SetSourceStorage(objects)
+	processor.SetStorage(objects)
 
 	slog.Info("worker starting with FFmpeg", "slots", count, "poll_interval", interval)
 	workers := &worker.Pool{

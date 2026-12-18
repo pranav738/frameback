@@ -124,6 +124,13 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
   passed full FFmpeg decoding with H.264 video at 360 pixels high. Temporary source
   workspaces were empty afterward. The run used a separate bucket, PostgreSQL
   schema, and API port; its bucket/schema were removed after verification.
+  Verified again after the cap increased to 1 GiB: the complete 682,837,376-byte
+  recording uploaded and matched its stored original. With four encoder threads,
+  the job finished in 1,163 seconds (19m23s), producing 788 HLS segments with 360p
+  H.264 video and AAC audio. Full decoding passed; output duration was 3,148.50s
+  versus the source's 3,148.58s. Download workspaces and isolated storage/database
+  resources were cleaned. The earlier single-thread run was cancelled and its
+  partial output removed; its timing is not a completed comparison benchmark.
 - [ ] Limits: test the exact file limit and one byte over it, missing length,
   malformed multipart data, empty input and multiple file parts.
 - [ ] Failure paths: interrupted upload, storage write failure, database errors
@@ -139,10 +146,21 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
 
 ## Later slices
 
-Upload HLS output and expose browser playback; add the library and timestamped
+Expose browser playback; add the library and timestamped
 notes; then improve wake-ups, leases/heartbeats, recovery and overload handling.
 Those features are not prerequisites for the storage setup item above.
 
 Implementation note: focused tests and static checks ran before parent audit.
 The happy-path external integration above has now passed. Remaining unchecked
 verification items cover additional failure/admission scenarios and closeout.
+
+## HLS publication follow-up
+
+- [x] Upload referenced segments to `processed/<jobID>/360p/`, playlist last.
+- [x] Pass known output file sizes to storage Put; incoming upload streams use -1.
+- [x] Mark success only after publication, using a separate upload timeout.
+- [x] Check publication order and upload failures, and round-trip real HLS through MinIO.
+
+Local HLS remains available for inspection. Publication failure retains partial
+objects; retry/cleanup policies and HTTP playback are later work. The manifest
+key is derived from the existing job ID, so this slice needs no migration.

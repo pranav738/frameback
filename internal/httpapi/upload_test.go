@@ -17,7 +17,7 @@ import (
 
 type fakeObjects struct{ deleted, aborted bool }
 
-func (f *fakeObjects) Put(_ context.Context, _ string, r io.Reader) error {
+func (f *fakeObjects) Put(_ context.Context, _ string, r io.Reader, _ int64) error {
 	_, err := io.Copy(io.Discard, r)
 	return err
 }
@@ -111,7 +111,7 @@ type blockingObjects struct {
 
 func (f *blockingObjects) Delete(context.Context, string) error          { return nil }
 func (f *blockingObjects) AbortIncomplete(context.Context, string) error { return nil }
-func (f *blockingObjects) Put(ctx context.Context, _ string, r io.Reader) error {
+func (f *blockingObjects) Put(ctx context.Context, _ string, r io.Reader, _ int64) error {
 	f.entered <- struct{}{}
 	select {
 	case <-f.release:

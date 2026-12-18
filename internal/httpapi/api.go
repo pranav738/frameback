@@ -16,7 +16,7 @@ import (
 )
 
 type ObjectStorage interface {
-	Put(context.Context, string, io.Reader) error
+	Put(context.Context, string, io.Reader, int64) error
 	Delete(context.Context, string) error
 	AbortIncomplete(context.Context, string) error
 }

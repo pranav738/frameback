@@ -114,7 +114,7 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	reader := &fileReader{source: part, remaining: maxFileBytes}
-	err = a.Objects.Put(ctx, key, reader)
+	err = a.Objects.Put(ctx, key, reader, -1)
 	if err != nil {
 		var limit *http.MaxBytesError
 		if errors.Is(err, errFileTooLarge) || errors.As(err, &limit) {
