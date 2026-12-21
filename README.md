@@ -1,6 +1,6 @@
 # Frameback
 
-A collaborative video review app for uploading recordings, watching playback, and leaving timestamped feedback. Built with Go, PostgreSQL, MinIO, and FFmpeg. Target: [starting-plan.md](starting-plan.md).
+A collaborative video review app for uploading recordings, watching playback, and leaving timestamped feedback. Built with Go, PostgreSQL, MinIO, and FFmpeg. See the [Recording Review Room plan](docs/recording-review-room-plan.md).
 
 Current milestone: upload a video to private object storage, claim its job from
 PostgreSQL, and convert it to one 360p HLS stream using FFmpeg. One Go worker
@@ -180,8 +180,9 @@ TEST_DATABASE_URL='postgres://mediaproc:mediaproc@localhost:5432/mediaproc?sslmo
 
 Database tests are opt-in, create an isolated schema, and remove it afterward.
 They check persistence, locking, and rollback. Media tests use FFmpeg and ffprobe
-when installed; the opt-in media/database integration test runs three real jobs
-through the worker pool in an isolated schema. Tests never consume application jobs.
+when installed. The worker integration test runs three transcodes and checks that
+a storage read failure marks the job failed and that failure and cancellation
+remove temporary source files. Tests use isolated schemas.
 
 `TestPublishIntegration` is opt-in with `TEST_S3_ENDPOINT`, `TEST_S3_BUCKET`,
 `TEST_S3_ACCESS_KEY`, `TEST_S3_SECRET_KEY`, and `TEST_S3_USE_TLS` matching your

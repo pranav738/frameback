@@ -1,11 +1,9 @@
 # Storage adapter
 
-`Put`, `Get`, `Delete` and `AbortIncomplete` are implemented and used by the API
-and worker. This package does not read environment variables.
-
-The caller constructs a `*minio.Client` with endpoint, credentials and TLS settings,
-then calls `storage.NewS3(client, bucket)`. Construction validates the bucket name
-but does not contact storage or create it. `make storage` creates the local bucket.
+The API and worker use `storage.FromEnv()` to construct the SDK client from
+their endpoint, bucket, credentials, and TLS settings. Tests can also pass a
+configured client directly to `storage.NewS3(client, bucket)`. The constructor
+validates the bucket name. `make storage` creates the local bucket.
 
 `Put(ctx, key, body, size)` uploads bytes from an `io.Reader` to the configured
 bucket. `size` is the known byte count or `-1` for an unknown-length stream. It
@@ -27,19 +25,15 @@ not a maximum file size, and not a bound on concurrent incoming requests. No
 io.Pipe or custom byte channel is used. The SDK may wait to fill a part before
 sending it, so streaming does not mean every received byte is forwarded instantly.
 
-The pinned SDK release supports this repository's Go 1.22 baseline. It attempts
-multipart abort on failure. When the context is cancelled, its abort request also
-uses that cancelled context and may leave incomplete parts. This does not publish
-a completed object. The API makes a separate abort and delete attempt before
-registration; there is no automatic cleanup after process crashes or cleanup
-errors. Source-reader errors are wrapped before entering the SDK so
-io.ErrUnexpectedEOF cannot be mistaken for a normal final short part. That
-wrapper adds no byte buffering.
-Cancellation also cannot unblock an arbitrary reader that ignores cancellation.
-The HTTP handler owns the source-reader lifetime and, after a failed upload,
-uses a fresh bounded context to attempt incomplete-upload abort and completed
-object deletion. A process crash or failed cleanup can still leave parts or
-objects; there is no automatic reconciliation.
+The pinned SDK can interpret a bare `io.ErrUnexpectedEOF` as a normal final
+short part. The adapter wraps source-reader errors before they reach the SDK,
+so a truncated input fails the upload. The wrapper reuses the caller's buffer.
+
+The SDK tries to abort a multipart upload on failure using the upload context.
+If that context has already been cancelled, incomplete parts can remain.
+The HTTP handler uses a fresh bounded context to abort incomplete parts and
+delete any completed object on a pre-registration failure. A process crash or
+cleanup error can still leave parts or objects for later reconciliation.
 
 ## Get and Delete
 
