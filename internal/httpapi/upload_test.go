@@ -44,24 +44,47 @@ func TestFileReaderLimit(t *testing.T) {
 
 // Uploads rejected after storing bytes must remove the object and never reach SQL.
 func TestRejectedUploadCleanup(t *testing.T) {
-	for _, extra := range []bool{false, true} {
-		var b bytes.Buffer
-		m := multipart.NewWriter(&b)
-		file, _ := m.CreateFormFile("file", "sample.mp4")
-		if extra {
-			file.Write([]byte("video"))
-			m.WriteField("unexpected", "field")
-		}
-		m.Close()
-		objects := &fakeObjects{}
-		api := &API{Objects: objects}
-		request := httptest.NewRequest("POST", "/v1/uploads", &b)
-		request.Header.Set("Content-Type", m.FormDataContentType())
-		response := httptest.NewRecorder()
-		api.Handler().ServeHTTP(response, request)
-		if response.Code != 400 || !objects.deleted || !objects.aborted {
-			t.Fatalf("status %d, cleanup %+v", response.Code, objects)
-		}
+	for _, test := range []string{"empty file", "extra field", "extra file"} {
+		t.Run(test, func(t *testing.T) {
+			var body bytes.Buffer
+			form := multipart.NewWriter(&body)
+			first, err := form.CreateFormFile("file", "sample.mp4")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test != "empty file" {
+				if _, err := io.WriteString(first, "video"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch test {
+			case "extra field":
+				if err := form.WriteField("unexpected", "field"); err != nil {
+					t.Fatal(err)
+				}
+			case "extra file":
+				second, err := form.CreateFormFile("file", "second.mp4")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := io.WriteString(second, "another video"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := form.Close(); err != nil {
+				t.Fatal(err)
+			}
+			objects := &fakeObjects{}
+			db := &fakeVideoStore{}
+			api := &API{Store: db, Objects: objects}
+			request := httptest.NewRequest("POST", "/v1/uploads", &body)
+			request.Header.Set("Content-Type", form.FormDataContentType())
+			response := httptest.NewRecorder()
+			api.Handler().ServeHTTP(response, request)
+			if response.Code != 400 || !objects.deleted || !objects.aborted || db.calls != 0 {
+				t.Fatalf("status %d, cleanup %+v, registrations %d", response.Code, objects, db.calls)
+			}
+		})
 	}
 }
 
