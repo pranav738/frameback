@@ -1,20 +1,20 @@
 # Storage adapter
 
-`Put`, `Get` and `Delete` are implemented. API/worker integration comes later.
-This package does not read environment variables.
+The API and worker use `storage.FromEnv()` to construct the SDK client from
+their endpoint, bucket, credentials, and TLS settings. Tests can also pass a
+configured client directly to `storage.NewS3(client, bucket)`. The constructor
+validates the bucket name. `make storage` creates the local bucket.
 
-The caller constructs a `*minio.Client` with endpoint, credentials and TLS settings,
-then calls `storage.NewS3(client, bucket)`. Construction validates the bucket name
-but does not contact storage or create it. `make storage` creates the local bucket.
-
-`Put(ctx, key, body)` uploads bytes from an `io.Reader` to the configured bucket.
-It waits for completion, returns nil on success, and wraps SDK errors with `%w`
-so callers can still use `errors.Is` and inspect storage errors. The caller owns
-and closes the source, generates unique keys, and enforces size/admission limits.
+`Put(ctx, key, body, size)` uploads bytes from an `io.Reader` to the configured
+bucket. `size` is the known byte count or `-1` for an unknown-length stream. It
+waits for completion, returns nil on success, and wraps SDK errors with `%w` so
+callers can still use `errors.Is` and inspect storage errors. The caller owns and
+closes the source, generates unique keys, and enforces size/admission limits.
 Reusing a key can replace its object; this method does not provide idempotency.
 
-The SDK receives size `-1` because the reader's total size is unknown. This selects
-its streaming multipart path. Options explicitly specify:
+Incoming HTTP uploads pass size `-1`; HLS publication passes each output file's
+known size. Unknown-size uploads select the SDK's streaming multipart path.
+Options explicitly specify:
 
 - `ContentType: application/octet-stream`: generic binary metadata; bytes unchanged.
 - `PartSize: 8 MiB`: one part buffer, reused while reading/uploading sequentially.
@@ -25,15 +25,15 @@ not a maximum file size, and not a bound on concurrent incoming requests. No
 io.Pipe or custom byte channel is used. The SDK may wait to fill a part before
 sending it, so streaming does not mean every received byte is forwarded instantly.
 
-The pinned SDK release supports this repository's Go 1.22 baseline. It attempts
-multipart abort on failure. When the context is cancelled, its abort request also
-uses that cancelled context and may leave incomplete parts. This does not publish
-a completed object; cancellation cleanup/reconciliation must be addressed before
-wiring production uploads. No completed object is blindly deleted on errors. Source-reader errors are
-wrapped before entering the SDK so io.ErrUnexpectedEOF cannot be mistaken for a
-normal final short part. That wrapper adds no byte buffering.
-Cancellation also cannot unblock an arbitrary reader that ignores cancellation;
-HTTP source-reader lifetime belongs to the future upload handler.
+The pinned SDK can interpret a bare `io.ErrUnexpectedEOF` as a normal final
+short part. The adapter wraps source-reader errors before they reach the SDK,
+so a truncated input fails the upload. The wrapper reuses the caller's buffer.
+
+The SDK tries to abort a multipart upload on failure using the upload context.
+If that context has already been cancelled, incomplete parts can remain.
+The HTTP handler uses a fresh bounded context to abort incomplete parts and
+delete any completed object on a pre-registration failure. A process crash or
+cleanup error can still leave parts or objects for later reconciliation.
 
 ## Get and Delete
 
@@ -47,6 +47,13 @@ A typical caller uses io.Copy to stream bytes into a local file or HTTP response
 succeeds. It neither changes database rows nor aborts incomplete multipart uploads;
 versioned buckets can retain historical versions. Both methods wrap SDK errors
 with the key using %w; use errors.As to inspect a wrapped minio.ErrorResponse.
+
+`AbortIncomplete(ctx, key)` asks the SDK to remove incomplete multipart uploads
+for the unique key. Call it with a fresh bounded context after an interrupted
+upload; the cancelled upload context may not be usable for the abort request.
+This operation does not remove a completed object, which is why the handler also
+calls `Delete` during pre-registration cleanup. It is not a bucket-wide orphan
+reconciliation mechanism.
 
 ## Run tests
 

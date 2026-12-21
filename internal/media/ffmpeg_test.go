@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,10 +12,51 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"mediaproc/internal/store"
 	"mediaproc/internal/worker"
 )
+
+type workerTestStorage struct {
+	root    string
+	started chan<- struct{}
+}
+
+func (s workerTestStorage) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	switch key {
+	case "read-error":
+		return io.NopCloser(errorReader{err: errors.New("source read failed")}), nil
+	case "wait-for-cancel":
+		return &cancelReader{ctx: ctx, started: s.started}, nil
+	default:
+		return os.Open(filepath.Join(s.root, key))
+	}
+}
+
+func (workerTestStorage) Put(_ context.Context, _ string, body io.Reader, _ int64) error {
+	_, err := io.Copy(io.Discard, body)
+	return err
+}
+
+type errorReader struct{ err error }
+
+func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
+
+type cancelReader struct {
+	ctx     context.Context
+	started chan<- struct{}
+}
+
+func (r *cancelReader) Read([]byte) (int, error) {
+	if r.started != nil {
+		r.started <- struct{}{}
+	}
+	<-r.ctx.Done()
+	return 0, r.ctx.Err()
+}
+
+func (*cancelReader) Close() error { return nil }
 
 func testProcessor(t *testing.T) *FFmpeg {
 	t.Helper()
@@ -220,6 +261,7 @@ func TestWorkerFFmpegIntegration(t *testing.T) {
 	}
 	s := &store.Store{Pool: db}
 	f.store = s
+	f.SetStorage(workerTestStorage{root: f.inputDir})
 	var registrations []store.Registration
 	for i := 0; i < 3; i++ {
 		r, err := s.Register(ctx, uuid.NewString(), "sample.mp4", "sample.mp4")
@@ -242,7 +284,11 @@ func TestWorkerFFmpegIntegration(t *testing.T) {
 	workerCtx, stop := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- pool.Run(workerCtx) }()
+	workersStopped := false
 	defer func() {
+		if workersStopped {
+			return
+		}
 		stop()
 		select {
 		case err := <-done:
@@ -306,4 +352,76 @@ func TestWorkerFFmpegIntegration(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.outputDir, bad.Job.ID)); !os.IsNotExist(err) {
 		t.Fatalf("failed job published output: %v", err)
 	}
+	// A source storage read failure must flow through Process and make the
+	// normally claimed job fail, rather than being recorded as succeeded.
+	readFailure, err := s.Register(ctx, uuid.NewString(), "read-error", "read-error")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		got, err := s.GetVideo(ctx, readFailure.Video.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Job.Status == "succeeded" {
+			t.Fatal("storage read failure was marked succeeded")
+		}
+		if got.Job.Status == "failed" {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+		workersStopped = true
+	case <-time.After(7 * time.Second):
+		t.Fatal("workers did not stop after storage failure")
+	}
+
+	// The read failure happened after Process created the source workspace.
+	checkWorkspace := func() {
+		t.Helper()
+		entries, err := os.ReadDir(f.inputDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Name() != "sample.mp4" {
+			t.Fatalf("source workspace remained: %v", entries)
+		}
+	}
+	checkWorkspace()
+
+	cancelReadStarted := make(chan struct{}, 1)
+	f.SetStorage(workerTestStorage{root: f.inputDir, started: cancelReadStarted})
+	cancelling, err := s.Register(ctx, uuid.NewString(), "cancelled.mp4", "wait-for-cancel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	processCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- f.Process(processCtx, cancelling.Job) }()
+	select {
+	case <-cancelReadStarted:
+	case <-ctx.Done():
+		t.Fatal("source read did not start")
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled download returned %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("cancelled download did not stop")
+	}
+	checkWorkspace()
 }
