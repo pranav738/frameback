@@ -2,7 +2,7 @@
 
 Closeout checklist for the upload and storage slice of the
 [Recording Review Room plan](recording-review-room-plan.md). Checked items have
-been implemented and verified; remaining items are planned or await verification.
+been implemented and verified.
 
 ## Goal and boundary
 
@@ -52,11 +52,10 @@ pipeline or io.Pipe was needed.
   Callers must close downloaded bodies.
 - [x] Set 8 MiB parts and sequential upload, and document the buffering budget.
   Do not read the entire file into memory.
-- [ ] Close out cancellation, errors and cleanup/aborting of incomplete transfers.
-  Put tests verify completed bytes, reader failures (including truncated input),
-  and cancellation against real MinIO. The upload handler now makes a separate,
-  bounded AbortIncomplete attempt after failure, but SDK cancellation and failed
-  cleanup can still leave parts; automatic reconciliation remains later work.
+- [x] Verify storage errors, cancellation, and incomplete transfer cleanup.
+  The API integration test confirms that MinIO received an 8 MiB part before
+  cancellation. It checks that the handler leaves neither an incomplete upload
+  nor a completed object. Automatic reconciliation remains later work.
 
 ### 3. Upload endpoint and resource limits
 
@@ -131,32 +130,27 @@ pipeline or io.Pipe was needed.
   versus the source's 3,148.58s. Download workspaces and isolated storage/database
   resources were cleaned. The earlier single-thread run was cancelled and its
   partial output removed; its timing is not a completed comparison benchmark.
-- [ ] Limits and request validation: existing upload tests exercise the exact
-  file limit and one byte over it with unknown Content-Length, truncated input,
-  empty input, extra form data, request limits and admission saturation. Remaining
-  closeout verification is pending; do not treat these unit checks as the full
-  isolated API/integration verification described below.
-- [ ] Failure paths: interrupted upload, storage write failure, database errors
-  and cleanup failure; assert that outcomes do not produce
-  false success or delete originals of committed jobs.
-- [ ] Worker: verify storage read failure becomes a failed job; ordinary failure
-  and cancellation clean local workspaces.
-- [ ] Verify concurrent uploads respect the admission limit and have distinct
-  IDs/keys. Run storage/database tests with isolated schemas and object prefixes.
-- [ ] Run the remaining relevant closeout checks and go vet. README now documents
-  startup, upload, retrieval and local playback commands, plus current
-  failure/recovery limits.
-- [ ] Review the diff together before creating the next commit.
+- [x] Verify the exact file and request limits and one byte over each limit,
+  including unknown content length. Reject empty and truncated parts, extra
+  fields, and extra files.
+- [x] Verify interrupted uploads, storage write and cleanup failures, and
+  database registration errors. A forced job-insert failure returned 500,
+  rolled back the video row, and retained the original in MinIO.
+- [x] Verify a storage read failure makes the worker mark the job failed.
+  Ordinary read failure and cancellation remove the temporary source directory.
+- [x] Verify four concurrent uploads register distinct video IDs and object
+  keys, and that a fifth request receives 503 while all slots are occupied.
+  Database and MinIO integration checks use isolated schemas and object keys.
+- [x] Run the relevant test suite with the race detector and run `go vet`.
+  The README includes startup, upload, retrieval, local playback, and current
+  recovery limits. A real upload also produced byte-identical original storage
+  and HLS that decoded after being downloaded from MinIO.
+- [x] Review the closeout diff and independently rerun the delegated tests.
 
 ## Later slices
 
-Expose browser playback; add the library and timestamped
-notes; then improve wake-ups, leases/heartbeats, recovery and overload handling.
-Those features are not prerequisites for the storage setup item above.
-
-Implementation note: focused tests and static checks ran before parent audit.
-The happy-path external integration above has now passed. Remaining unchecked
-verification items cover additional failure/admission scenarios and closeout.
+Expose browser playback, add the recording library and timestamped notes, and
+then improve wake-ups, leases, recovery, and overload handling.
 
 ## HLS publication follow-up
 

@@ -184,11 +184,12 @@ when installed. The worker integration test runs three transcodes and checks tha
 a storage read failure marks the job failed and that failure and cancellation
 remove temporary source files. Tests use isolated schemas.
 
-`TestPublishIntegration` is opt-in with `TEST_S3_ENDPOINT`, `TEST_S3_BUCKET`,
-`TEST_S3_ACCESS_KEY`, `TEST_S3_SECRET_KEY`, and `TEST_S3_USE_TLS` matching your
-MinIO configuration. It generates a five-second video, publishes HLS, downloads
-the files into a separate directory, verifies their bytes, and decodes them.
-Its objects are deleted afterward.
+Set `TEST_S3_ENDPOINT`, `TEST_S3_BUCKET`, `TEST_S3_ACCESS_KEY`,
+`TEST_S3_SECRET_KEY`, and `TEST_S3_USE_TLS` to run the MinIO integration tests
+against your test bucket. They cover the storage adapter, cancelled uploads
+after MinIO has received a part, concurrent upload keys, and an HLS round trip
+that verifies the downloaded bytes and decodes the video. Test objects are
+deleted afterward.
 
 ## Next
 
