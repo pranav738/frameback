@@ -1,21 +1,20 @@
-# Next commit: uploads and original-file storage
+# Uploads and original-file storage closeout
 
-Working checklist for the next slice of the
-[Recording Review Room plan](recording-review-room-plan.md). Work through the
-items in order and tick them only after implementation and verification.
-Checked items have been implemented and verified; remaining items are planned.
+Closeout checklist for the upload and storage slice of the
+[Recording Review Room plan](recording-review-room-plan.md). Checked items have
+been implemented and verified; remaining items are planned or await verification.
 
 ## Goal and boundary
 
 A client uploads a video, the original is stored in private S3-compatible storage,
 and PostgreSQL records its metadata and queued job. The worker downloads that
-original and runs the existing FFmpeg conversion. HLS output remains local for
-this commit; storing output objects and browser playback come afterward.
+original, runs the existing FFmpeg conversion, then publishes referenced HLS
+segments and the playlist to private object storage. Local HLS output remains
+available for inspection; browser playback comes afterward.
 
-Start with storage setup. Decide detailed upload buffering/SDK configuration when
-we reach the adapter and endpoint. Default approach: stream an io.Reader to the
-SDK, with explicit bounded SDK buffering and concurrency. No custom byte-channel
-pipeline or io.Pipe unless the implementation demonstrates a need for one.
+Storage setup was completed first. The adapter streams an io.Reader to the SDK
+with explicit bounded part buffering and sequential upload. No custom byte-channel
+pipeline or io.Pipe was needed.
 
 ## Component map
 
@@ -53,10 +52,11 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
   Callers must close downloaded bodies.
 - [x] Set 8 MiB parts and sequential upload, and document the buffering budget.
   Do not read the entire file into memory.
-- [ ] Verify cancellation, errors and cleanup/aborting of incomplete transfers.
+- [ ] Close out cancellation, errors and cleanup/aborting of incomplete transfers.
   Put tests verify completed bytes, reader failures (including truncated input),
-  and cancellation against real MinIO. Cancellation can leave incomplete SDK
-  parts; production cleanup/reconciliation remains pending, so this stays unchecked.
+  and cancellation against real MinIO. The upload handler now makes a separate,
+  bounded AbortIncomplete attempt after failure, but SDK cancellation and failed
+  cleanup can still leave parts; automatic reconciliation remains later work.
 
 ### 3. Upload endpoint and resource limits
 
@@ -131,17 +131,21 @@ pipeline or io.Pipe unless the implementation demonstrates a need for one.
   versus the source's 3,148.58s. Download workspaces and isolated storage/database
   resources were cleaned. The earlier single-thread run was cancelled and its
   partial output removed; its timing is not a completed comparison benchmark.
-- [ ] Limits: test the exact file limit and one byte over it, missing length,
-  malformed multipart data, empty input and multiple file parts.
+- [ ] Limits and request validation: existing upload tests exercise the exact
+  file limit and one byte over it with unknown Content-Length, truncated input,
+  empty input, extra form data, request limits and admission saturation. Remaining
+  closeout verification is pending; do not treat these unit checks as the full
+  isolated API/integration verification described below.
 - [ ] Failure paths: interrupted upload, storage write failure, database errors
   and cleanup failure; assert that outcomes do not produce
   false success or delete originals of committed jobs.
-- [ ] Worker: storage read failure becomes a failed job; ordinary failure and
-  cancellation clean local workspaces.
+- [ ] Worker: verify storage read failure becomes a failed job; ordinary failure
+  and cancellation clean local workspaces.
 - [ ] Verify concurrent uploads respect the admission limit and have distinct
   IDs/keys. Run storage/database tests with isolated schemas and object prefixes.
-- [ ] Run relevant existing tests and go vet. Update README with startup, upload,
-  retrieval and local playback commands, plus current failure/recovery limits.
+- [ ] Run the remaining relevant closeout checks and go vet. README now documents
+  startup, upload, retrieval and local playback commands, plus current
+  failure/recovery limits.
 - [ ] Review the diff together before creating the next commit.
 
 ## Later slices
@@ -161,6 +165,10 @@ verification items cover additional failure/admission scenarios and closeout.
 - [x] Mark success only after publication, using a separate upload timeout.
 - [x] Check publication order and upload failures, and round-trip real HLS through MinIO.
 
-Local HLS remains available for inspection. Publication failure retains partial
-objects; retry/cleanup policies and HTTP playback are later work. The manifest
-key is derived from the existing job ID, so this slice needs no migration.
+Local HLS remains available for inspection. A job succeeds only after every
+referenced segment and then the playlist upload successfully. Publication
+failure retains partial objects and local output; retry, partial-publication
+cleanup/reconciliation, and HTTP playback are later work. The manifest key is
+derived from the existing job ID, so this slice needs no migration. Request
+idempotency and reconciliation of originals orphaned by ambiguous registration
+errors also remain later work.
