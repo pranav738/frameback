@@ -1,0 +1,5 @@
+hls.js v1.5.18
+Source: https://github.com/video-dev/hls.js/tree/v1.5.18 (dist/hls.min.js)
+Downloaded from: https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js
+License: Apache-2.0; see HLS-LICENSE.txt.
+The asset is served locally by the Go API and makes no external runtime requests.

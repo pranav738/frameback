@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -26,5 +27,26 @@ func TestRejectInvalidRequests(t *testing.T) {
 				t.Fatalf("got %d, want %d: %s", w.Code, tc.status, w.Body.String())
 			}
 		})
+	}
+}
+
+func TestRecordingPageServesEmbeddedAssets(t *testing.T) {
+	handler := (&API{}).Handler()
+	page := httptest.NewRecorder()
+	handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/recordings/recording-id", nil))
+	if page.Code != http.StatusOK || page.Header().Get("Content-Type") != "text/html; charset=utf-8" || page.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("page response: status=%d headers=%v", page.Code, page.Header())
+	}
+	for _, want := range []string{"/assets/app.css", "/assets/hls.min.js", "/assets/app.js", "<video id=\"player\" controls playsinline"} {
+		if !strings.Contains(page.Body.String(), want) {
+			t.Errorf("page does not include %q", want)
+		}
+	}
+	for _, asset := range []string{"app.css", "app.js", "hls.min.js", "HLS-LICENSE.txt", "VENDOR-NOTICE.txt"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/"+asset, nil))
+		if w.Code != http.StatusOK || w.Body.Len() == 0 {
+			t.Errorf("asset %s: status=%d bytes=%d", asset, w.Code, w.Body.Len())
+		}
 	}
 }

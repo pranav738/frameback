@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"context"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -14,6 +16,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"mediaproc/internal/store"
 )
+
+//go:embed web/*
+var recordingWeb embed.FS
 
 type ObjectStorage interface {
 	Put(context.Context, string, io.Reader, int64) error
@@ -33,6 +38,12 @@ type API struct {
 
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
+	web, err := fs.Sub(recordingWeb, "web")
+	if err != nil {
+		panic(err)
+	}
+	mux.Handle("GET /assets/{asset}", http.StripPrefix("/assets/", http.FileServer(http.FS(web))))
+	mux.HandleFunc("GET /recordings/{id}", serveRecordingPage)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
