@@ -49,7 +49,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	api := &httpapi.API{Store: &store.Store{Pool: pool}, Objects: objects}
+	api := &httpapi.API{Store: &store.Store{Pool: pool}, Objects: objects, Media: objects}
 	srv := &http.Server{
 		Addr: addr, Handler: api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,

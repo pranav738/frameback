@@ -18,6 +18,9 @@ type S3 struct {
 	bucket string
 }
 
+// ErrObjectNotFound distinguishes a missing published object from storage errors.
+var ErrObjectNotFound = errors.New("object not found")
+
 // NewS3 wraps an initialized SDK client. It does not connect or create a bucket;
 // main will construct the client, and make storage initializes the local bucket.
 func NewS3(client *minio.Client, bucket string) (*S3, error) {
@@ -60,18 +63,45 @@ func (s *S3) Put(ctx context.Context, key string, body io.Reader, size int64) er
 // reading finishes. Stat forces the SDK's lazy lookup so missing objects fail here;
 // later reads can still fail if the connection breaks or the object disappears.
 func (s *S3) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	body, _, err := s.GetObject(ctx, key)
+	return body, err
+}
+
+// GetObject opens a complete object stream and reports its known complete size.
+func (s *S3) GetObject(ctx context.Context, key string) (io.ReadCloser, int64, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, -1, err
 	}
 	object, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("get object %q: %w", key, err)
+		return nil, -1, fmt.Errorf("get object %q: %w", key, classifyObjectError(err))
 	}
-	if _, err := object.Stat(); err != nil {
+	info, err := object.Stat()
+	if err != nil {
 		object.Close()
-		return nil, fmt.Errorf("get object %q: %w", key, err)
+		return nil, -1, fmt.Errorf("get object %q: %w", key, classifyObjectError(err))
 	}
-	return object, nil
+	return object, info.Size, nil
+}
+
+// StatObject reads metadata only and does not download the object body.
+func (s *S3) StatObject(ctx context.Context, key string) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return -1, err
+	}
+	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		return -1, fmt.Errorf("stat object %q: %w", key, classifyObjectError(err))
+	}
+	return info.Size, nil
+}
+
+func classifyObjectError(err error) error {
+	var response minio.ErrorResponse
+	if errors.As(err, &response) && (response.Code == "NoSuchKey" || response.Code == "NotFound") {
+		return fmt.Errorf("%w: %v", ErrObjectNotFound, err)
+	}
+	return err
 }
 
 // Delete removes a completed object. An absent key is already deleted and succeeds.
