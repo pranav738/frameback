@@ -63,25 +63,32 @@ func (s *S3) Put(ctx context.Context, key string, body io.Reader, size int64) er
 // reading finishes. Stat forces the SDK's lazy lookup so missing objects fail here;
 // later reads can still fail if the connection breaks or the object disappears.
 func (s *S3) Get(ctx context.Context, key string) (io.ReadCloser, error) {
-	body, _, err := s.GetObject(ctx, key)
-	return body, err
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	object, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("get object %q: %w", key, err)
+	}
+	if _, err := object.Stat(); err != nil {
+		object.Close()
+		return nil, fmt.Errorf("get object %q: %w", key, err)
+	}
+	return object, nil
 }
 
-// GetObject opens a complete object stream and reports its known complete size.
+// GetObject opens a complete object stream and returns its size from the same
+// GET response. The caller owns the body and must close it.
 func (s *S3) GetObject(ctx context.Context, key string) (io.ReadCloser, int64, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, -1, err
 	}
-	object, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	core := minio.Core{Client: s.client}
+	body, info, _, err := core.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
 		return nil, -1, fmt.Errorf("get object %q: %w", key, classifyObjectError(err))
 	}
-	info, err := object.Stat()
-	if err != nil {
-		object.Close()
-		return nil, -1, fmt.Errorf("get object %q: %w", key, classifyObjectError(err))
-	}
-	return object, info.Size, nil
+	return body, info.Size, nil
 }
 
 // StatObject reads metadata only and does not download the object body.
@@ -99,7 +106,7 @@ func (s *S3) StatObject(ctx context.Context, key string) (int64, error) {
 func classifyObjectError(err error) error {
 	var response minio.ErrorResponse
 	if errors.As(err, &response) && (response.Code == "NoSuchKey" || response.Code == "NotFound") {
-		return fmt.Errorf("%w: %v", ErrObjectNotFound, err)
+		return fmt.Errorf("%w: %w", ErrObjectNotFound, err)
 	}
 	return err
 }

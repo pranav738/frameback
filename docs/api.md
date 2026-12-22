@@ -13,7 +13,8 @@ for each request; the mux invokes the registered method through the
 | `GET /healthz` | Returns 200 if the API can handle this request; no database check |
 | `GET /readyz` | Pings PostgreSQL with a two-second timeout; returns 200 or 503 |
 | `POST /v1/uploads` | Stores one original and registers metadata plus a queued job; returns 201 and a Location header |
-| `GET /v1/videos/{id}` | Returns video and job together; invalid UUID gives 400, missing row gives 404 |
+| `GET /v1/videos/{id}` | Returns the video and job, with `playback_url` for a succeeded job |
+| `GET`, `HEAD /v1/videos/{id}/media/{file}` | Serves the playlist or a complete segment after publication |
 
 POST accepts multipart/form-data with exactly one field named file. It streams
 at most 1 GiB of file bytes to object storage and limits the entire request to
@@ -39,8 +40,21 @@ The worker downloads the original using the persisted source key, runs FFmpeg,
 and publishes referenced HLS segments to `processed/{jobID}/360p/`, followed by
 `index.m3u8`. The job is marked successful only after publication completes.
 The local output remains available under `data/output/{jobID}`. Publication
-failure retains partial objects and local output for later cleanup; there is no
-retry, cleanup/reconciliation, or HTTP playback endpoint yet.
+failure retains partial objects and local output for later cleanup.
+
+## HLS delivery
+
+For a succeeded job, `playback_url` is a same-origin path ending in
+`/v1/videos/{id}/media/index.m3u8`. The player resolves segment names in the
+playlist relative to that URL. The media handler checks the video and its job,
+then resolves allowed filenames under `processed/{jobID}/360p/` in MinIO.
+
+The playlist is served as `application/vnd.apple.mpegurl` and segments as
+`video/mp2t`. GET streams the full object and HEAD returns its headers.
+Media operations have a one-minute storage and response deadline. An invalid
+video UUID returns 400. A job that has yet to succeed returns 409. Missing
+videos and media return 404, and a storage failure before streaming returns
+502.
 
 `writeJSON` sets Content-Type, writes the HTTP status, and encodes a Go value
 directly to the response writer. Copying the ResponseWriter interface does not
@@ -67,9 +81,9 @@ Ctrl+C or SIGTERM cancels the main context; shutdown stops accepting connections
 and gives requests up to ten seconds to finish. The pool closes afterward.
 
 There is no authentication, cancellation endpoint, or request deduplication yet.
-A separate worker downloads originals and transcodes temporary local files; the
-HTTP process does not run FFmpeg or serve output media. Failed or cancelled
-pre-registration uploads get a bounded abort-incomplete and delete attempt, but
-crashes or cleanup errors can leave orphan parts or objects. Registration errors
+A separate worker downloads originals and transcodes temporary local files.
+The HTTP process serves published media from MinIO. Failed or cancelled
+pre-registration uploads get a bounded abort-incomplete and delete attempt.
+Crashes or cleanup errors can leave orphan parts or objects. Registration errors
 retain originals. Readiness checks database connectivity, not schema correctness.
 See [store.md](store.md) for transactions and worker coordination.

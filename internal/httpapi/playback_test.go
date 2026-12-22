@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"mediaproc/internal/storage"
@@ -66,7 +67,7 @@ func TestPlaybackURLOnlyForSucceededVideo(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			db := &playbackStore{registration: registration(status)}
 			w := httptest.NewRecorder()
-			(&API{Store: db}).Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/videos/"+playbackVideoID, nil))
+			(&API{Store: db}).Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/videos/"+strings.ToUpper(playbackVideoID), nil))
 			if w.Code != http.StatusOK {
 				t.Fatalf("status %d", w.Code)
 			}
@@ -86,6 +87,7 @@ func TestPlaybackMediaRoutes(t *testing.T) {
 		method, file, contentType string
 	}{
 		{http.MethodGet, "index.m3u8", "application/vnd.apple.mpegurl"},
+		{http.MethodHead, "index.m3u8", "application/vnd.apple.mpegurl"},
 		{http.MethodGet, "segment_007.ts", "video/mp2t"},
 		{http.MethodHead, "segment_12345.ts", "video/mp2t"},
 	} {
@@ -93,7 +95,7 @@ func TestPlaybackMediaRoutes(t *testing.T) {
 			db := &playbackStore{registration: registration("succeeded")}
 			media := &playbackMedia{data: "published bytes", size: 15}
 			w := httptest.NewRecorder()
-			req := httptest.NewRequest(tc.method, "/v1/videos/"+playbackVideoID+"/media/"+tc.file, nil)
+			req := httptest.NewRequest(tc.method, "/v1/videos/"+strings.ToUpper(playbackVideoID)+"/media/"+tc.file, nil)
 			(&API{Store: db, Media: media}).Handler().ServeHTTP(w, req)
 			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != tc.contentType || w.Header().Get("Content-Length") != "15" {
 				t.Fatalf("status=%d headers=%v", w.Code, w.Header())
@@ -120,7 +122,7 @@ func TestPlaybackMediaErrorsAndSafety(t *testing.T) {
 		wantStatus, wantDBCalls   int
 	}{
 		{"invalid UUID", "not-an-id", "index.m3u8", "succeeded", nil, nil, 400, 0},
-		{"unknown file", playbackVideoID, "../index.m3u8", "succeeded", nil, nil, 404, 0},
+		{"unknown file", playbackVideoID, "..%2Findex.m3u8", "succeeded", nil, nil, 404, 0},
 		{"too few segment digits", playbackVideoID, "segment_12.ts", "succeeded", nil, nil, 404, 0},
 		{"non ASCII digit", playbackVideoID, "segment_٠٠٧.ts", "succeeded", nil, nil, 404, 0},
 		{"not ready", playbackVideoID, "index.m3u8", "running", nil, nil, 409, 1},
@@ -153,5 +155,26 @@ func TestPlaybackStreamsCompleteObject(t *testing.T) {
 	(&API{Store: &playbackStore{registration: registration("succeeded")}, Media: media}).Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusOK || w.Body.Len() != len(data) || !bytes.Equal(w.Body.Bytes(), data) {
 		t.Fatalf("stream response status=%d bytes=%d", w.Code, w.Body.Len())
+	}
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	w.deadline = deadline
+	return nil
+}
+
+func TestPlaybackOverridesDefaultWriteDeadline(t *testing.T) {
+	db := &playbackStore{registration: registration("succeeded")}
+	media := &playbackMedia{data: "segment", size: 7}
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	req := httptest.NewRequest(http.MethodGet, "/v1/videos/"+playbackVideoID+"/media/segment_007.ts", nil)
+	(&API{Store: db, Media: media}).Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK || time.Until(w.deadline) <= 10*time.Second {
+		t.Fatalf("status=%d deadline=%v", w.Code, w.deadline)
 	}
 }

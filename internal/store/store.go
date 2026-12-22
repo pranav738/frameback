@@ -26,9 +26,8 @@ type Job struct {
 }
 
 type Registration struct {
-	Video       Video  `json:"video"`
-	Job         Job    `json:"job"`
-	PlaybackURL string `json:"playback_url,omitempty"`
+	Video Video `json:"video"`
+	Job   Job   `json:"job"`
 }
 
 func newID() (string, error) {

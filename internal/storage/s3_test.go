@@ -198,6 +198,14 @@ func TestGetAndDeleteIntegration(t *testing.T) {
 	}
 }
 
+func TestMediaMissingObjectPreservesStorageError(t *testing.T) {
+	err := classifyObjectError(minio.ErrorResponse{Code: "NoSuchKey"})
+	var response minio.ErrorResponse
+	if !errors.Is(err, ErrObjectNotFound) || !errors.As(err, &response) || response.Code != "NoSuchKey" {
+		t.Fatalf("expected both missing-object sentinel and MinIO error, got %v", err)
+	}
+}
+
 // Cancelling before a read/delete must preserve the object and return a context
 // error; the same key remains readable through a fresh active context.
 func TestGetAndDeleteCancelledIntegration(t *testing.T) {
