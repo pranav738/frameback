@@ -8,13 +8,12 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100vh; background: radial-gradient(ellipse at 72% 9%, #1d2b24 0, #111513 38rem); }
 .shell { width: min(100% - 40px, 1080px); margin: 0 auto; }
-.topbar { height: 84px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #303932; }
+.topbar { height: 84px; display: flex; align-items: center; border-bottom: 1px solid #303932; }
 .brand { font-size: 18px; font-weight: 740; letter-spacing: -.7px; color: #f3f5f0; }
 .brand span { color: #a6e46e; margin-left: 3px; font-size: 11px; vertical-align: top; }
-.eyebrow { color: #9da79e; font-size: 10px; font-weight: 700; letter-spacing: 1.8px; }
 .recording { width: min(100%, 850px); margin: 0 auto; padding: clamp(42px, 9vh, 94px) 0 32px; }
 .heading { margin-bottom: 32px; }
-.heading .eyebrow { margin: 0 0 13px; }
+.ready-label { display: inline-block; margin: 14px 0 0; padding: 4px 9px; border-radius: 6px; background: #273825; color: #c5f29b; font-size: 12px; font-weight: 620; }
 h1 { margin: 0; max-width: 100%; overflow-wrap: anywhere; font-size: clamp(30px, 6vw, 51px); font-weight: 620; letter-spacing: -2.4px; line-height: 1.08; }
 .status-card { min-height: 100px; display: flex; align-items: center; gap: 18px; padding: 20px 22px; border: 1px solid #344239; border-radius: 14px; background: linear-gradient(135deg, #1d2821, #172019); }
 .status-card.is-error { border-color: #704942; background: linear-gradient(135deg, #2a211f, #201b1a); }
@@ -31,8 +30,6 @@ h1 { margin: 0; max-width: 100%; overflow-wrap: anywhere; font-size: clamp(30px,
 .player-wrap { position: relative; overflow: hidden; border: 1px solid #364139; border-radius: 15px; background: #080a09; }
 video { display: block; width: 100%; max-height: 72vh; aspect-ratio: 16 / 9; background: #080a09; }
 .player-error { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; color: #f2f3ef; background: rgb(11 14 12 / 82%); font-size: 15px; }
-footer { margin-top: 30px; display: flex; align-items: center; gap: 10px; color: #7f8a80; font-size: 12px; }
-.footer-mark { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid #455147; border-radius: 7px; color: #b3e987; font-size: 11px; font-weight: 750; }
 .hidden { display: none !important; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 560px) {

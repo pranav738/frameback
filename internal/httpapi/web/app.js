@@ -2,6 +2,7 @@
   const videoId = window.location.pathname.split('/').filter(Boolean).at(-1);
   const title = document.querySelector('#recording-title');
   const statusCard = document.querySelector('#status-card');
+  const readyLabel = document.querySelector('#ready-label');
   const statusTitle = document.querySelector('#status-title');
   const statusDetail = document.querySelector('#status-detail');
   const retryButton = document.querySelector('#retry-button');
@@ -9,10 +10,12 @@
   const player = document.querySelector('#player');
   const playerError = document.querySelector('#player-error');
   const playerRetry = document.querySelector('#player-retry');
+  const playerErrorMessage = playerError.querySelector('span');
   const nativeHLS = 'application/vnd.apple.mpegurl';
   let pollTimer = null;
   let requestInFlight = false;
   let hls = null;
+  let usingNative = false;
   let playbackURL = '';
 
   const showStatus = (heading, detail, retry = false) => {
@@ -52,15 +55,20 @@
     playerError.classList.remove('hidden');
   };
 
-  const startPlayback = () => {
+  const startPlayback = (preferHls = false) => {
     playerError.classList.add('hidden');
+    playerErrorMessage.textContent = 'Playback couldn’t start.';
+    usingNative = false;
     teardownPlayer();
-    if (player.canPlayType(nativeHLS)) {
+
+    const hlsSupported = window.Hls?.isSupported();
+    if (player.canPlayType(nativeHLS) && !(preferHls && hlsSupported)) {
+      usingNative = true;
       player.src = playbackURL;
       player.load();
       return;
     }
-    if (window.Hls && window.Hls.isSupported()) {
+    if (hlsSupported) {
       hls = new window.Hls({ enableWorker: true });
       hls.on(window.Hls.Events.ERROR, (_event, data) => {
         if (data.fatal) playbackFailed();
@@ -69,7 +77,7 @@
       hls.attachMedia(player);
       return;
     }
-    playerError.querySelector('span').textContent = 'This browser can’t play HLS video.';
+    playerErrorMessage.textContent = 'This browser can’t play HLS video.';
     playbackFailed();
   };
 
@@ -84,6 +92,7 @@
       return;
     }
     statusCard.classList.add('hidden');
+    readyLabel.classList.remove('hidden');
     playerWrap.classList.remove('hidden');
     startPlayback();
   };
@@ -96,7 +105,7 @@
         headers: { Accept: 'application/json' },
         cache: 'no-store',
       });
-      if (response.status === 404) {
+      if (response.status === 400 || response.status === 404) {
         stopPolling();
         showStatus('Recording not found', 'This recording may have been removed or the link may be incorrect.');
         return;
@@ -141,7 +150,13 @@
     showStatus('Opening recording', 'Checking its status now.');
     loadRecording();
   });
-  playerRetry.addEventListener('click', startPlayback);
-  player.addEventListener('error', playbackFailed);
+  playerRetry.addEventListener('click', () => startPlayback(hls !== null));
+  player.addEventListener('error', () => {
+    if (usingNative && window.Hls?.isSupported()) {
+      startPlayback(true);
+      return;
+    }
+    playbackFailed();
+  });
   loadRecording();
 })();

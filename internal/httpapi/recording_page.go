@@ -22,11 +22,11 @@ const recordingPageHTML = `<!doctype html>
 </head>
 <body>
   <main class="shell">
-    <header class="topbar"><span class="brand">frameback<span>●</span></span><span class="eyebrow">RECORDING ROOM</span></header>
+    <header class="topbar"><span class="brand">frameback<span aria-hidden="true">●</span></span></header>
     <section class="recording" aria-labelledby="recording-title">
       <div class="heading">
-        <p class="eyebrow">YOUR RECORDING</p>
-        <h1 id="recording-title">Loading recording…</h1>
+        <h1 id="recording-title">Recording</h1>
+        <p id="ready-label" class="ready-label hidden" role="status">Ready</p>
       </div>
       <div id="status-card" class="status-card" role="status" aria-live="polite">
         <span class="status-icon" aria-hidden="true"><span class="spinner"></span></span>
@@ -40,7 +40,6 @@ const recordingPageHTML = `<!doctype html>
           <button id="player-retry" class="retry-button" type="button">Retry playback</button>
         </div>
       </div>
-      <footer><span class="footer-mark">F</span><span>Private playback, served by Frameback</span></footer>
     </section>
   </main>
 </body>
